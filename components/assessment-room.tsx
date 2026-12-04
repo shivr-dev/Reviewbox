@@ -15,12 +15,13 @@ import {
   newAssessment,
   scoreAssessment,
   assessmentEventId,
+  assessmentNeedsManual,
   type AssessmentSession,
   type AssessmentDraft,
 } from '@/lib/assessment';
 import MathText from './math-text';
 import GuidedQuestionPrompt from './guided-question-prompt';
-import GuidedFocusHeader from './guided-focus-header';
+import GuidedFocusHeader, { type GuidedFocusHeaderRenderer } from './guided-focus-header';
 import MatchingInput from './matching-input';
 import QuestionVisual from './question-visual';
 import QuestionReviewButton from './question-review';
@@ -28,6 +29,7 @@ import { RemediationLauncher } from './remediation-course';
 
 function AssessmentFocus({
   title, total, position, progress, onExit, exitLabel, children, actions, busy,
+  renderFocusHeader = props => <GuidedFocusHeader {...props} />,
 }: {
   title: string;
   total: number;
@@ -38,11 +40,11 @@ function AssessmentFocus({
   children: ReactNode;
   actions: ReactNode;
   busy?: boolean;
+  renderFocusHeader?: GuidedFocusHeaderRenderer;
 }) {
   return (
     <section className="guided-practice guided-assessment" aria-label={title}>
-      <GuidedFocusHeader onExit={onExit} exitLabel={exitLabel}
-        progress={progress} progressLabel={title} position={`${position} / ${total}`} busy={busy} />
+      {renderFocusHeader({ onExit, exitLabel, progress, progressLabel: title, position: `${position} / ${total}`, busy })}
       <div className="guided-canvas">
         {children}
         <footer className="assessment-focus-footer">{actions}</footer>
@@ -55,10 +57,12 @@ export default function AssessmentRoom({
   session,
   finish,
   savedExit = finish,
+  renderFocusHeader,
 }: {
   session: AssessmentSession;
   finish: () => void;
   savedExit?: () => void;
+  renderFocusHeader?: GuidedFocusHeaderRenderer;
 }) {
   const { data, refresh, notify } = useReview();
   const [draft, setDraft] = useState<AssessmentDraft>(() => ({
@@ -79,14 +83,15 @@ export default function AssessmentRoom({
   const q = session.items[draft.index]?.question;
   const events = data.events.filter((e) => e.sessionId === session.id);
   const focusStage = useRef<HTMLDivElement>(null);
+  const embeddedFocus = !!renderFocusHeader;
   const reviewedIndex = reviewIndex ?? session.items.findIndex(({ question }) =>
-    isPinyin(question) && !events.some((e) => e.id === assessmentEventId(session.id, question)));
+    assessmentNeedsManual(session, question) && !events.some((e) => e.id === assessmentEventId(session.id, question)));
   const resultIndex = Math.max(0, reviewedIndex);
   useEffect(() => {
-    if (session.sprint) return;
+    if (session.sprint && !embeddedFocus) return;
     focusStage.current?.scrollTo?.({ top: 0 });
     focusStage.current?.querySelector<HTMLElement>('[data-assessment-heading]')?.focus({ preventScroll: true });
-  }, [draft.index, draft.status, session.sprint]);
+  }, [draft.index, draft.status, session.sprint, embeddedFocus]);
   function save(d: AssessmentDraft) {
     ref.current = d;
     setDraft(d);
@@ -188,12 +193,12 @@ export default function AssessmentRoom({
       await grade();
     } catch {}
   }
-  async function exit() {
+  async function exit(advance = true) {
     if (ref.current.status === 'answering') save(capture());
     try {
       await flush();
       await refresh();
-      if (ref.current.status === 'complete') finish();
+      if (advance && ref.current.status === 'complete') finish();
       else savedExit();
     } catch {}
   }
@@ -234,7 +239,7 @@ export default function AssessmentRoom({
             {error}
           </p>
         )}
-        {pending.some((i) => !isPinyin(i.question)) && (
+        {pending.some((i) => !assessmentNeedsManual(session, i.question)) && (
           <button
             className="secondary"
             disabled={busy}
@@ -253,9 +258,11 @@ export default function AssessmentRoom({
           const e = events.find(
             (e) => e.id === assessmentEventId(session.id, q),
           );
+          const answered = !session.sprint || !!draft.answers[q.id]?.trim();
+          const manual = !e && answered && assessmentNeedsManual(session, q);
           const status = tr(e
             ? e.outcome === 'correct' ? 'common:答对' : e.outcome === 'unsure' ? 'common:不确定' : 'common:答错'
-            : isPinyin(q) ? 'common:等待手动检查' : 'common:等待评分');
+            : !answered ? 'study:navi.live.noAnswer' : manual ? 'common:等待手动检查' : 'common:等待评分');
           const prompt = (
             <span>
                   {i + 1}. <MathText>{q.prompt}</MathText>
@@ -288,9 +295,14 @@ export default function AssessmentRoom({
               {!!q.solution?.length && <ol className="teaching-steps">
                 {q.solution.map((s, i) => <li key={i}><MathText>{s}</MathText></li>)}
               </ol>}
-              {isPinyin(q) && !e && (
+              {manual && (
                 <>
                   <p className="muted">{tr("study:对照自己刚才回忆或纸上写下的答案，手动判断。")}</p>
+                  {!isPinyin(q) && !!q.rubric?.length && <ul>
+                    {q.rubric.map(criterion => <li key={criterion.id}>
+                      <strong>{criterion.title}</strong> · {criterion.max} <MathText>{criterion.description}</MathText>
+                    </li>)}
+                  </ul>}
                   <div className="rating-actions">
                     <button
                       disabled={busy}
@@ -335,8 +347,8 @@ export default function AssessmentRoom({
               )}
             </>
           );
-          return session.sprint ? (
-            <details key={q.id} className="panel assessment-answer" open={isPinyin(q) && !e}>
+          return session.sprint && !renderFocusHeader ? (
+            <details key={q.id} className="panel assessment-answer" open={manual}>
               <summary>{prompt}<b>{status}</b></summary>
               {details}
             </details>
@@ -348,9 +360,10 @@ export default function AssessmentRoom({
             </article>
           );
     };
-    const exitButton = <button type="button" className={session.sprint ? 'quiet' : 'primary'}
-      onClick={() => void exit()}>{session.sprint && <ArrowLeft size={16} />}{exitLabel}</button>;
-    if (session.sprint) return (
+    const legacySprintResult = session.sprint && !embeddedFocus;
+    const exitButton = <button type="button" className={legacySprintResult ? 'quiet' : 'primary'}
+      onClick={() => void exit()}>{legacySprintResult && <ArrowLeft size={16} />}{exitLabel}</button>;
+    if (session.sprint && !renderFocusHeader) return (
       <div className="assessment-result">
         {exitButton}
         <p className="eyebrow">ASSESSMENT REVIEW</p>
@@ -360,8 +373,9 @@ export default function AssessmentRoom({
     );
     return (
       <AssessmentFocus title={session.title} total={session.items.length} position={events.length}
-        progress={(events.length / session.items.length) * 100} onExit={() => void exit()} exitLabel={exitLabel}
-        actions={exitButton}>
+        progress={(events.length / session.items.length) * 100} onExit={() => void exit(!renderFocusHeader)}
+        exitLabel={renderFocusHeader ? tr('study:保存并退出') : exitLabel} busy={busy}
+        actions={exitButton} renderFocusHeader={renderFocusHeader}>
         <div className="guided-stage" ref={focusStage}>
           <div className="assessment-focus-reading assessment-focus-results">
             {summary}
@@ -392,7 +406,7 @@ export default function AssessmentRoom({
   const answered = (id: string) => !!draft.answers[id]?.trim() || draft.completedQuestions.includes(id);
   const answeredCount = session.items.filter(({question}) => answered(question.id)).length;
   const navigation = (
-        <nav className={session.sprint ? undefined : 'assessment-focus-index'} aria-label={tr("study:测试题目导航")}>
+        <nav className="assessment-focus-index" aria-label={tr("study:测试题目导航")}>
           {session.items.map(({ question: q }, i) => (
             <button
               type="button"
@@ -415,7 +429,6 @@ export default function AssessmentRoom({
   );
   const question = (
         <>
-          {session.sprint && <p className="eyebrow">QUESTION {draft.index + 1}</p>}
           {q.passage && (
             <blockquote>
               <MathText>{q.passage}</MathText>
@@ -508,27 +521,18 @@ export default function AssessmentRoom({
         </DialogContent>
       </Dialog>
   );
-  if (session.sprint) return (
-    <div className="assessment-room">
-      {saveError}
-      <div className="assessment-layout">
-        {navigation}
-        <article key={q.id}>{question}<footer>{actions}</footer></article>
-      </div>
-      {submission}
-    </div>
-  );
   return (
     <>
       <AssessmentFocus title={session.title} total={session.items.length} position={draft.index + 1}
         progress={(answeredCount / session.items.length) * 100}
-        onExit={() => void exit()} exitLabel={tr('study:保存并退出')} actions={actions} busy={busy}>
+        onExit={() => void exit()} exitLabel={tr('study:保存并退出')} actions={actions} busy={busy}
+        renderFocusHeader={renderFocusHeader}>
         <div className="guided-stage" ref={focusStage}>
           <div className="assessment-focus-reading">
-            <div className="assessment-focus-overview">
+            {!renderFocusHeader && <div className="assessment-focus-overview">
               <h1>{session.title}</h1>
               <span>{tr('dashboard:sprint.attempts')} {answeredCount} / {session.items.length}</span>
-            </div>
+            </div>}
             {navigation}
             {saveError}
             <article className="assessment-focus-question" key={q.id}>{question}</article>

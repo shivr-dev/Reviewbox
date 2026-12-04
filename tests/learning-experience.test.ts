@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {fixture,schoolExam,attempt} from './study-plan-fixtures';
-import {planExamSprint,sprintPhaseId,sprintSummary,sprintTimeLeft} from '../lib/exam-sprint';
+import {planExamSprint,replanExamSprint,sprintCoverage,sprintPhaseId,sprintSummary,sprintTimeLeft,type ExamSprint} from '../lib/exam-sprint';
 import {startExamSprint,updateExamSprint} from '../lib/exam-sprint-client';
 import {checkInSettings,learningProfile,recommendStudyMode,type CheckInDraft} from '../lib/learning-check-in';
 import {saveLearningCheckIn} from '../lib/learning-check-in-client';
@@ -47,6 +47,57 @@ test('short sessions preserve scope, prerequisite order and independent checking
   assert.ok(practices.ids.every(id=>d.questions.find(q=>q.id===id)?.nodeId===d.nodes[2].id));
   assert.ok(!remedial.phases.some(p=>p.kind==='check'));
   assert.equal(planExamSprint({...d,questions:[]},exam,10,'review',undefined,now),null);
+});
+
+test('exam-eve sprint reprioritizes variants, retests the same day and preserves completed group IDs', () => {
+  const midday = new Date(now);
+  midday.setHours(12, 0, 0, 0);
+  const at = +midday, data = fixture(), exam = schoolExam(data, at, 1);
+  data.exams = [exam];
+  const plan = planExamSprint(data, exam, 180, 'review', undefined, at)!;
+  assert.ok(plan.adaptive);
+  assert.equal(plan.phases[0].kind, 'diagnose');
+  assert.equal(planExamSprint(data, exam, 181, 'review', undefined, at), null);
+  const diagnostic = plan.phases[0];
+  const missed = diagnostic.ids[0], index = data.questions.findIndex(q => q.id === missed);
+  data.events = [attempt(data, index, at, {outcome: 'wrong', score: 0, sessionId: 'sprint:phase:0'})];
+  const sprint: ExamSprint = {
+    ...plan, id: 'sprint', kind: 'exam-sprint', status: 'running', startedAt: midday.toISOString(), phase: 0, budgetUsedMs: 120_000,
+  };
+  const remaining = replanExamSprint(data, sprint, 178 * 60, at);
+  assert.deepEqual(remaining[0], diagnostic);
+  assert.ok(remaining.some(p => p.kind === 'retest' && p.ids.includes(missed)));
+  assert.ok(remaining.some(p => p.kind === 'practice' && p.ids.some(id => data.questions.find(q => q.id === id)?.nodeId === data.questions[index].nodeId)));
+  assert.ok(!remaining.find(p => p.kind === 'check')?.ids.includes(missed));
+  assert.ok(remaining.slice(1).reduce((sum, p) => sum + p.seconds, 0) <= 178 * 60);
+  assert.ok(planExamSprint(data, exam, 30, 'review', undefined, at)?.phases
+    .some(p => p.kind === 'retest' && p.ids.includes(missed)));
+});
+
+test('a successful repeat only clears the weakness; a fresh check verifies the approach', () => {
+  const data = fixture(), questions = data.questions.slice(0,2);
+  const wrong = attempt(data, 0, now - 2000, {outcome:'wrong', score:0});
+  const checked = attempt(data, 0, now - 1000, {source:'test'});
+  assert.equal(sprintCoverage(questions,[wrong, checked])[0].status, 'practiced');
+  const transfer = attempt(data, 1, now, {source:'test'});
+  assert.equal(sprintCoverage(questions,[wrong, checked, transfer])[0].status, 'verified');
+  assert.equal(sprintCoverage(questions,[wrong, checked, {...transfer, usedHint:true}])[0].status, 'practiced');
+});
+
+test('sprint written answers can be independently submitted and checked locally against the reference', async () => {
+  await switchAccount('learning4-sprint-written');
+  const question = {...fixture().questions[0], type: 'subjective', answer: 'reference'};
+  const session = {id:'written-check', title:'Written check', mode:'test' as const, sprint:true,
+    items:[{question, reason:'sprint', priority:0}]};
+  const draft = {...newAssessment(session), status:'grading' as const,
+    answers:{[question.id]:'my independent answer'}, submittedAt:new Date(now).toISOString()};
+  assert.equal((await scoreAssessment(session, draft)).status, 'grading');
+  assert.equal((await loadData()).events.length, 0);
+  assert.equal((await scoreAssessment(session, draft, {questionId:question.id, outcome:'correct'})).status, 'complete');
+  const events = (await loadData()).events;
+  assert.equal(events[0].answer, 'my independent answer');
+  assert.equal(events[0].learningEvidence?.assessment, 'self');
+  assert.equal(sprintCoverage([question], events)[0].status, 'practiced');
 });
 
 test('Check-in draft survives and finishing twice retains grades, configuration and one linked exam',async()=>{

@@ -3,24 +3,30 @@
 import {
   ArrowLeft,
   ArrowRight,
-  Check,
+  CalendarDays,
   Clock3,
   Maximize2,
   Minimize2,
+  MoreHorizontal,
   Pause,
   Play,
+  SkipForward,
+  Square,
   Target,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { tr, formatNumber } from '@/lib/i18n';
+import { tr, formatDate, formatNumber } from '@/lib/i18n';
 import { localDay, type QueueItem } from '@/lib/model';
 import { subjectLabel } from '@/lib/presentation';
+import { QUESTION_TYPES } from '@/lib/question-tools';
 import { currentNamespace, loadData } from '@/lib/store';
 import {
   SPRINT_GOALS,
   SPRINT_TIMES,
   planExamSprint,
+  sprintCoverage,
+  sprintQuestions,
   sprintJobs,
   sprintPhaseId,
   sprintSummary,
@@ -39,6 +45,8 @@ import { useReview } from './review-context';
 import StudyView from './study-view';
 import AssessmentRoom from './assessment-room';
 import MathText from './math-text';
+import GuidedFocusHeader, { type GuidedFocusHeaderRenderer } from './guided-focus-header';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from './ui/dialog';
 
 const t = (key: string, values?: Record<string, unknown>) =>
   tr('dashboard:sprint.' + key, values);
@@ -75,7 +83,7 @@ function SprintSetup({ preferred }: { preferred: string }) {
   );
   const exam = exams.find((e) => e.id === examId);
   const [minutes, setMinutes] = useState(
-    data.settings.sprintPreferences?.minutes ?? 30,
+    Math.max(15, data.settings.sprintPreferences?.minutes ?? 30),
   );
   const [goal, setGoal] = useState<SprintGoal>(
     data.settings.sprintPreferences?.goal ?? 'review',
@@ -84,9 +92,10 @@ function SprintSetup({ preferred }: { preferred: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const lock = useRef(false);
+  const validTime = Number.isInteger(minutes) && minutes >= 15 && minutes <= 180;
   const plan = useMemo(
-    () => exam && planExamSprint(data, exam, minutes, goal, scope),
-    [data, exam, minutes, goal, scope],
+    () => validTime && exam ? planExamSprint(data, exam, minutes, goal, scope) : null,
+    [data, exam, minutes, goal, scope, validTime],
   );
   const today = localDay();
   const scopeNodes = exam
@@ -120,165 +129,154 @@ function SprintSetup({ preferred }: { preferred: string }) {
       setBusy(false);
     }
   }
+  const scopeIds = scope ?? scopeNodes.map(n => n.id);
+  const availableQuestions = sprintQuestions(data, scopeIds);
+  const days = exam ? Math.round((Date.parse(exam.date) - Date.parse(today)) / 86_400_000) : 0;
+  const timing = !days ? 'today' : days === 1 ? 'tomorrow' : 'countdown';
+  const stageTotals = (['diagnose', 'practice', 'retest', 'check'] as const).flatMap(kind => {
+    const seconds = plan?.phases.filter(p => p.kind === kind).reduce((sum, p) => sum + p.seconds, 0) ?? 0;
+    return seconds ? [{ kind, seconds }] : [];
+  });
   return (
-    <section className="learning-frame sprint-setup">
-      <button className="quiet" onClick={() => navigate('home')}>
-        <ArrowLeft size={16} />
-        {t('home')}
+    <section className="learning-frame sprint-desk">
+      <button className="quiet sprint-desk-back" onClick={() => navigate('home')}>
+        <ArrowLeft size={17} /> {t('home')}
       </button>
-      <div className="learning-page-heading">
-        <Target size={26} />
-        <h1>{t('title')}</h1>
-      </div>
-      <p>{t('setup')}</p>
-      {!exams.length ? (
+      <header className="sprint-masthead">
+        <div>
+          <div className="sprint-kicker"><Target size={18} aria-hidden="true" />{t('title')}</div>
+          <h1>{exam?.title ?? t('noExamTitle')}</h1>
+          {exam ? <p>{subjectLabel(exam.subject)} <span aria-hidden="true">·</span> {formatDate(exam.date + 'T12:00:00')}</p>
+            : <p>{t('noExamDetail')}</p>}
+        </div>
+        {exam && <div className="sprint-deadline">
+          <CalendarDays size={18} aria-hidden="true" />
+          {t(timing, { count: days })}
+        </div>}
+      </header>
+      {!exam ? (
         <div className="learning-actions">
-          <button
-            className="primary"
-            onClick={() => navigate('results', 'all', 'schedule')}
-          >
-            {t('schedule')}
+          <button className="primary" onClick={() => navigate('results', 'all', 'schedule')}>
+            {t('schedule')} <ArrowRight size={17} />
           </button>
-          <button className="quiet" onClick={() => navigate('plan')}>
-            {t('plan')}
-          </button>
+          <button className="quiet" onClick={() => navigate('plan')}>{t('plan')}</button>
         </div>
       ) : (
         <>
-          <label>
-            {t('exam')}
-            <select
-              value={examId}
-              onChange={(e) => {
-                setExamId(e.target.value);
-                setScope(undefined);
-                setError('');
-              }}
-            >
-              {exams.map((e) => (
-                <option key={e.id} value={e.id}>
-                  {e.title} · {e.date === today ? t('today') : e.date}
-                </option>
-              ))}
-            </select>
-          </label>
-          <fieldset className="learning-group">
-            <legend>{t('available')}</legend>
-            <div className="learning-chips">
-              {SPRINT_TIMES.map((n) => (
-                <button
-                  type="button"
-                  key={n}
-                  className="secondary"
-                  aria-pressed={n === minutes}
-                  onClick={() => setMinutes(n)}
-                >
-                  {formatNumber(n)}
-                </button>
-              ))}
-            </div>
-            <label>
-              {t('customMinutes')}
-              <input
-                type="number"
-                min="5"
-                max="60"
-                value={minutes || ''}
-                onChange={(e) => setMinutes(Number(e.target.value))}
-              />
-            </label>
-          </fieldset>
-          <label>
-            {t('goal')}
-            <select
-              value={goal}
-              onChange={(e) => setGoal(e.target.value as SprintGoal)}
-            >
-              {SPRINT_GOALS.map((g) => (
-                <option key={g} value={g}>
-                  {t('goal.' + g)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <details className="learning-details">
-            <summary>
-              {t('scope')} ·{' '}
-              {scope === undefined
-                ? t('examScope')
-                : t('topics', { count: scope.length })}
-            </summary>
-            <div className="learning-chips">
-              {scopeNodes.map((n) => (
-                <label key={n.id}>
-                  <input
-                    type="checkbox"
-                    checked={!scope || scope.includes(n.id)}
-                    onChange={(e) => {
-                      const current = scope ?? scopeNodes.map((n) => n.id);
-                      setScope(
-                        e.target.checked
-                          ? [...current, n.id]
-                          : current.filter((id) => id !== n.id),
-                      );
-                    }}
-                  />
-                  {n.title}
+          <div className="sprint-workbench">
+            <form id="sprint-settings" className="sprint-settings" onSubmit={e => { e.preventDefault(); void submit(); }}>
+              <label className="sprint-exam-field">
+                {t('exam')}
+                <select value={examId} onChange={e => {
+                  setExamId(e.target.value);
+                  setScope(undefined);
+                  setError('');
+                }}>
+                  {exams.map(e => <option key={e.id} value={e.id}>{e.title} · {formatDate(e.date + 'T12:00:00')}</option>)}
+                </select>
+              </label>
+              <fieldset className="sprint-fieldset">
+                <legend>{t('available')}</legend>
+                <div className="sprint-times">
+                  {SPRINT_TIMES.map(n => (
+                    <button key={n} type="button" aria-pressed={n === minutes} onClick={() => setMinutes(n)}>
+                      {formatNumber(n)}
+                    </button>
+                  ))}
+                </div>
+                <label className="sprint-custom-time">
+                  {t('customTime')}
+                  <input type="number" inputMode="numeric" min={15} max={180} value={minutes || ''}
+                    onChange={e => setMinutes(Number(e.target.value))} />
                 </label>
-              ))}
-              <button className="quiet" onClick={() => setScope(undefined)}>
-                {t('resetScope')}
-              </button>
-            </div>
-          </details>
-          {plan ? (
-            <ol className="sprint-phases">
-              {plan.phases.map((p) => (
-                <li key={p.kind}>
-                  <span>{t('phase.' + p.kind)}</span>
-                  <small>
-                    {t('phaseEstimate', {
-                      minutes: Math.ceil(p.seconds / 60),
-                      count: p.ids.length,
-                    })}
-                  </small>
-                </li>
-              ))}
-              <li>
-                <span>{t('summary')}</span>
-              </li>
-            </ol>
-          ) : (
-            <p role="status">{t('noQuestions')}</p>
-          )}
-          {error && <p role="alert">{error}</p>}
-          <div className="learning-actions">
-            <button
-              className="primary"
-              disabled={!plan || busy}
-              onClick={() => void submit()}
-            >
-              {busy ? tr('planner:正在保存') : t('start')}
-              <ArrowRight size={17} />
-            </button>
-            {!plan && (
-              <button
-                className="secondary"
-                onClick={() =>
-                  navigate('subjects', exam?.subject ?? 'all', 'materials')
-                }
-              >
-                {t('import')}
-              </button>
-            )}
-            {!plan && (
-              <button className="quiet" onClick={() => navigate('plan')}>
-                {t('plan')}
-              </button>
-            )}
+              </fieldset>
+              <fieldset className="sprint-fieldset">
+                <legend>{t('goal')}</legend>
+                <div className="sprint-strategies">
+                  {SPRINT_GOALS.map(g => <label key={g}>
+                    <input type="radio" name="sprint-goal" checked={g === goal} onChange={() => setGoal(g)} />
+                    <span><strong>{t('goal.' + g)}</strong><small>{t('strategy.' + g)}</small></span>
+                  </label>)}
+                </div>
+              </fieldset>
+              <fieldset className="sprint-fieldset">
+                <legend>{t('scope')}</legend>
+                <div className="sprint-scope-meta">
+                  <p>{t('topics', { count: scopeIds.length })} · {t('questionCount', { count: availableQuestions.length })}</p>
+                  {scope && <button className="quiet" type="button" onClick={() => setScope(undefined)}>{t('resetScope')}</button>}
+                </div>
+                <div className="sprint-scope">
+                  {scopeNodes.map(n => <label key={n.id}>
+                    <input type="checkbox" checked={scopeIds.includes(n.id)} onChange={e => setScope(
+                      e.target.checked ? [...scopeIds, n.id] : scopeIds.filter(id => id !== n.id),
+                    )} />{n.title}
+                  </label>)}
+                </div>
+              </fieldset>
+            </form>
+            <aside className="sprint-itinerary" aria-labelledby="sprint-itinerary-heading">
+              <h2 id="sprint-itinerary-heading">{t('itinerary')}</h2>
+              {plan ? (
+                <>
+                  <div className="sprint-time-display"><span>{formatNumber(minutes)}</span> {t('minuteUnit')}</div>
+                  <button className="primary sprint-enter" type="submit" form="sprint-settings" disabled={busy}>
+                    {busy ? tr('planner:正在保存') : t('start')} <ArrowRight size={18} />
+                  </button>
+                  <ol className="sprint-timeline">
+                    {stageTotals.map(({kind, seconds}) => <li key={kind}>
+                      <span><strong>{t('phase.' + kind)}</strong><small>{t('stage.' + kind)}</small></span>
+                      <span>{t('minutes', { minutes: Math.ceil(seconds / 60) })}</span>
+                    </li>)}
+                    <li>
+                      <span><strong>{t('summary')}</strong><small>{t('stage.summary')}</small></span>
+                    </li>
+                  </ol>
+                </>
+              ) : <p role="status">{validTime ? t('noQuestions') : t('invalidMinutes')}</p>}
+              {error && <p role="alert">{error}</p>}
+              {!plan && validTime && <button className="secondary"
+                onClick={() => navigate('subjects', exam.subject, 'materials')}>{t('import')}</button>}
+            </aside>
           </div>
+          <Coverage scope={scopeIds} />
         </>
       )}
+    </section>
+  );
+}
+
+function Coverage({ scope }: { scope: string[] }) {
+  const { data } = useReview();
+  const methods = useMemo(() => sprintCoverage(sprintQuestions(data, scope), data.events), [data, scope]);
+  const nodes = useMemo(() => new Map(data.nodes.map(n => [n.id, n])), [data.nodes]);
+  if (!methods.length) return null;
+  const states = ['verified', 'weak', 'practiced', 'unseen'] as const;
+  const totals = Object.fromEntries(states.map(status => [status, methods.filter(method => method.status === status).length]));
+  const listed = [...methods].sort((a, b) => ['weak', 'unseen', 'practiced', 'verified'].indexOf(a.status) -
+    ['weak', 'unseen', 'practiced', 'verified'].indexOf(b.status));
+  return (
+    <section className="sprint-coverage">
+      <header>
+        <div><h2>{t('methodCoverage')}</h2><p>{t('coverageBasis')}</p></div>
+        <strong>{formatNumber(totals.verified)} <span>/ {formatNumber(methods.length)}</span></strong>
+      </header>
+      <div className="sprint-coverage-track" aria-hidden="true">
+        {states.map(status => totals[status] > 0 && <span key={status} data-status={status} style={{flexGrow: totals[status]}} />)}
+      </div>
+      <ul className="sprint-coverage-key">
+        {states.map(status => <li key={status}><span data-status={status} />{t('coverage.' + status)} <b>{formatNumber(totals[status])}</b></li>)}
+      </ul>
+      <ul className="sprint-coverage-list" tabIndex={0} aria-label={t('methodCoverage')}>
+        {listed.map(({id, question, status}) => {
+          const node = nodes.get(question.nodeId);
+          const skill = node?.skills.find(s => s.id === question.skillId)?.title;
+          const type = QUESTION_TYPES.find(type => type.id === question.type)?.label;
+          return <li key={id}>
+            <span>{node?.title ?? question.nodeId}<small>{[skill, type && tr('subjects:' + type)].filter(Boolean).join(' · ')}</small></span>
+            <span data-status={status}>{t('coverage.' + status)}</span>
+          </li>;
+        })}
+      </ul>
     </section>
   );
 }
@@ -291,12 +289,14 @@ function SprintRoom({ initial }: { initial: ExamSprint }) {
   const [pending, setPending] = useState(false);
   const [showRecall, setShowRecall] = useState(false);
   const [endConfirm, setEndConfirm] = useState(false);
-  const [immersive, setImmersive] = useState(false);
-  useEffect(() => {
+  const [reviewSaved, setReviewSaved] = useState<AssessmentDraft>();
+  const [immersive, setImmersive] = useState(() => {
     try {
-      setImmersive(localStorage.getItem('review-sprint-immersive') === '1');
-    } catch {}
-  }, []);
+      return localStorage.getItem('review-sprint-immersive') !== '0';
+    } catch {
+      return true;
+    }
+  });
   function toggleImmersion() {
     const next = !immersive;
     setImmersive(next);
@@ -335,7 +335,6 @@ function SprintRoom({ initial }: { initial: ExamSprint }) {
   const activeHere =
     sprint.status === 'running' && sprint.timerOwner === owner.current;
   const left = sprintTimeLeft(sprint, now);
-  const summary = sprintSummary(data, sprint);
   const checkIndex = sprint.phases.findIndex((p) => p.kind === 'check');
   const checkId = checkIndex >= 0 ? sprintPhaseId(sprint, checkIndex) : '';
   const savedCheck = data.jobs?.find(
@@ -455,7 +454,7 @@ function SprintRoom({ initial }: { initial: ExamSprint }) {
         items: latest.session.items.filter((i) => remaining.has(i.question.id)),
       };
       if (!session.items.length) return;
-      await scoreAssessment(
+      const checked = await scoreAssessment(
         session,
         {
           ...latest,
@@ -467,6 +466,7 @@ function SprintRoom({ initial }: { initial: ExamSprint }) {
         ns.current,
       );
       await refresh();
+      if (checked.status !== 'complete') setReviewSaved(checked);
     } catch {
       setError(t('saveError'));
     } finally {
@@ -474,248 +474,206 @@ function SprintRoom({ initial }: { initial: ExamSprint }) {
     }
   }
 
-  const focused = immersive && sprint.status !== 'complete';
-  return (
-    <section
-      className={
-        'learning-frame sprint-room' + (focused ? ' sprint-immersive' : '')
-      }
-      aria-label={t('title')}
-    >
-      <header className="sprint-room-header">
-        <div>
-          <button
-            className="quiet sprint-room-back"
-            disabled={pending}
-            onClick={() => void act('pause', true)}
-          >
-            <ArrowLeft size={16} />
-            {sprint.status === 'complete' ? t('home') : tr('study:保存并退出')}
-          </button>
-          <h1>{sprint.examTitle}</h1>
-          <small>
-            {subjectLabel(sprint.subject)} · {t('title')}
-          </small>
+  if (sprint.status !== 'complete') {
+    const phaseTitle = phase ? t('phase.' + phase.kind) : t('title');
+    const hasQuestions = activeHere && items.length > 0;
+    const canSkip = hasQuestions && phase?.kind !== 'check';
+    const menuItems = (
+      <div className="sprint-command-list" onClick={event => {
+        if ((event.target as Element).closest('button')) {
+          const menu = event.currentTarget.closest('details');
+          if (menu) {
+            menu.open = false;
+            menu.querySelector('summary')?.focus({preventScroll: true});
+          }
+        }
+      }}>
+        {canSkip && <button type="button" className="quiet" disabled={pending} onClick={() => void act('next')}>
+          <SkipForward size={16} />{t('next')}
+        </button>}
+        <button type="button" className="quiet" onClick={toggleImmersion} aria-pressed={immersive}>
+          {immersive ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+          {tr(immersive ? 'study:退出沉浸' : 'study:沉浸模式')}
+        </button>
+        <button type="button" className="quiet" disabled={pending} onClick={() => setEndConfirm(true)}>
+          <Square size={15} />{t('end')}
+        </button>
+      </div>
+    );
+    const renderFocusHeader: GuidedFocusHeaderRenderer = props => (
+      <GuidedFocusHeader {...props} busy={props.busy || pending} context={
+        <div className="sprint-focus-context">
+          <span title={sprint.examTitle}>{sprint.examTitle}</span>
+          <strong>{phaseTitle}</strong>
         </div>
-        {sprint.status !== 'complete' && (
-          <div className="sprint-toolbar">
-            <span
-              className="sprint-clock"
-              role="timer"
-              aria-label={t('remaining')}
-            >
-              <Clock3 size={17} aria-hidden="true" />
-              {clock(left)}
-            </span>
-            {activeHere && (
-              <button
-                className="quiet"
-                disabled={pending}
-                onClick={() => void act('pause')}
-              >
-                <Pause size={16} aria-hidden="true" />
-                {t('pause')}
-              </button>
-            )}
-            <button
-              className="quiet sprint-focus-toggle"
-              aria-pressed={focused}
-              onClick={toggleImmersion}
-            >
-              {focused ? (
-                <Minimize2 size={16} aria-hidden="true" />
-              ) : (
-                <Maximize2 size={16} aria-hidden="true" />
-              )}
-              {tr(focused ? 'study:退出沉浸' : 'study:沉浸模式')}
-            </button>
+      }>
+        <span className="sprint-focus-clock" role="timer" aria-label={t('remaining')}>
+          <Clock3 size={16} aria-hidden="true" /><span>{clock(left)}</span>
+        </span>
+        {activeHere && <button type="button" className="quiet sprint-focus-pause" aria-label={t('pause')}
+          title={t('pause')} disabled={pending || props.busy} onClick={() => void act('pause')}>
+          <Pause size={19} aria-hidden="true" />
+        </button>}
+        {props.children ?? (
+          <details className="guided-tools" onKeyDown={event => {
+            if (event.key !== 'Escape' || !event.currentTarget.open) return;
+            event.stopPropagation();
+            event.currentTarget.open = false;
+            event.currentTarget.querySelector('summary')?.focus();
+          }}>
+            <summary aria-label={tr('common:更多选项')} title={tr('common:更多选项')}><MoreHorizontal size={21} /></summary>
+            <div className="guided-tools-popover">{menuItems}</div>
+          </details>
+        )}
+      </GuidedFocusHeader>
+    );
+    return (
+      <section className={'sprint-focus-room' + (immersive ? ' sprint-immersive' : '')} aria-label={t('title')}>
+        {hasQuestions ? phase?.kind === 'check' ? (
+          <AssessmentRoom key={phaseId} session={{ ...currentSession, mode: 'test', sprint: true }}
+            finish={() => void act('next')} savedExit={() => void act('pause', true)}
+            renderFocusHeader={renderFocusHeader} />
+        ) : (
+          <StudyView key={phaseId} sprint session={currentSession}
+            finish={() => void act('next')} savedExit={() => void act('pause', true)}
+            renderFocusHeader={renderFocusHeader} focusMenuItems={menuItems} />
+        ) : (
+          <div className="guided-practice sprint-interlude">
+            {renderFocusHeader({
+              onExit: () => void act('pause', true), exitLabel: tr('study:保存并退出'),
+              progress: (sprint.phase / Math.max(1, sprint.phases.length)) * 100,
+              progressLabel: t('itinerary'),
+              position: (sprint.phase + 1) + ' / ' + sprint.phases.length,
+            })}
+            <div className="guided-canvas">
+              <div className="guided-stage">
+                <div className="sprint-interlude-content">
+                  <h1>{phaseTitle}</h1>
+                  {!activeHere ? <p>{sprint.budgetUsedMs ? t('paused') : t('stage.' + phase?.kind)}</p>
+                    : phase?.kind === 'recall' ? <>
+                      <p>{t('recallPrompt')}</p>
+                      <ul className="sprint-recall-topics">
+                        {phase.ids.map(id => {
+                          const node = data.nodes.find(n => n.id === id);
+                          return node && <li key={id}>
+                            <h2>{node.title}</h2>
+                            {showRecall && <MathText>{node.description}</MathText>}
+                          </li>;
+                        })}
+                      </ul>
+                    </> : <p>{t('noQuestions')}</p>}
+                </div>
+              </div>
+              <footer className="guided-footer">
+                <div className="guided-actions">
+                  {!activeHere ? <button type="button" className="primary" disabled={pending} onClick={() => void act('resume')}>
+                    <Play size={17} />{t(sprint.budgetUsedMs ? 'resume' : 'start')}
+                  </button> : <>
+                    {phase?.kind === 'recall' && <button type="button" className="quiet" onClick={() => setShowRecall(!showRecall)}>
+                      {t(showRecall ? 'hideRecall' : 'showRecall')}
+                    </button>}
+                    <button type="button" className="primary" disabled={pending} onClick={() => void act('next')}>
+                      {t('next')}<ArrowRight size={17} />
+                    </button>
+                  </>}
+                </div>
+              </footer>
+            </div>
           </div>
         )}
+        {error && <p className="sprint-focus-alert" role="alert">{error}</p>}
+        <Dialog open={endConfirm} onOpenChange={setEndConfirm}>
+          <DialogContent>
+            <DialogTitle>{t('end')}</DialogTitle>
+            <DialogDescription>{t('endPrompt')}</DialogDescription>
+            <div className="learning-actions">
+              <button type="button" className="secondary" onClick={() => setEndConfirm(false)}>{tr('common:取消')}</button>
+              <button type="button" className="primary" disabled={pending} onClick={() => void act('finish')}>{t('end')}</button>
+            </div>
+          </DialogContent>
+        </Dialog>
+      </section>
+    );
+  }
+
+  const summary = sprintSummary(data, sprint);
+  return (
+    <section className="learning-frame sprint-room" aria-label={t('title')}>
+      <header className="sprint-room-header">
+        <div>
+          <button className="quiet sprint-room-back" onClick={() => navigate('home')}><ArrowLeft size={16} />{t('home')}</button>
+          <h1>{sprint.examTitle}</h1>
+          <small>{subjectLabel(sprint.subject)}</small>
+        </div>
       </header>
       {error && <p role="alert">{error}</p>}
-      {sprint.status === 'complete' ? (
-        <>
-          <h2>{t('summary')}</h2>
-          <dl className="sprint-metrics">
-            {(
-              [
-                ['attempts', formatNumber(summary.answers.length)],
-                ['covered', formatNumber(summary.nodeIds.length)],
-                ['budget', clock(sprint.budgetUsedMs)],
-                ['effective', clock(summary.effectiveMs)],
-                ['elapsed', clock(summary.elapsedMs)],
-                [
-                  'away',
-                  clock(Math.max(0, summary.elapsedMs - sprint.budgetUsedMs)),
-                ],
-              ] as const
-            ).map(([key, value]) => (
-              <div key={key}>
-                <dt>{t(key)}</dt>
-                <dd>{value}</dd>
-              </div>
-            ))}
-          </dl>
-          {checkCanGrade && (
-            <button
-              className="secondary"
-              disabled={pending}
-              onClick={() => void gradeSavedCheck()}
-            >
-              {t('gradeSaved')}
-            </button>
-          )}
-          {!!summary.needsReview.length && (
-            <details className="learning-details" open>
-              <summary>
-                {t('needsReview', { count: summary.needsReview.length })}
-              </summary>
-              <ul>
-                {summary.needsReview.map((e) => (
-                  <li key={e.id}>
-                    <MathText>
-                      {questions.get(e.questionId)?.prompt ??
-                        data.historicalQuestions?.find(
-                          (q) => q.id === e.questionId,
-                        )?.prompt ??
-                        e.nodeId}
-                    </MathText>
-                  </li>
-                ))}
-              </ul>
-            </details>
-          )}
-          <div className="learning-actions">
-            <button className="primary" onClick={() => navigate('home')}>
-              {t('home')}
-            </button>
-            <button
-              className="quiet"
-              onClick={() =>
-                navigate('results', 'all', 'report:' + sprint.examId)
-              }
-            >
-              {t('report')}
-            </button>
+      <div className="sprint-wrap-heading">
+        <div><p className="sprint-kicker">{t('title')}</p><h2>{t('summary')}</h2></div>
+        <button className="secondary" onClick={() => window.print()}>{t('print')}</button>
+      </div>
+      <dl className="sprint-metrics">
+        {(
+          [
+            ['attempts', formatNumber(summary.answers.length)],
+            ['covered', formatNumber(summary.nodeIds.length)],
+            ['budget', clock(sprint.budgetUsedMs)],
+            ['effective', clock(summary.effectiveMs)],
+            ['elapsed', clock(summary.elapsedMs)],
+            [
+              'away',
+              clock(Math.max(0, summary.elapsedMs - sprint.budgetUsedMs)),
+            ],
+          ] as const
+        ).map(([key, value]) => (
+          <div key={key}>
+            <dt>{t(key)}</dt>
+            <dd>{value}</dd>
           </div>
-        </>
-      ) : (
-        <>
-          <ol className="sprint-stepper">
-            {sprint.phases.map((p, i) => (
-              <li
-                key={p.kind}
-                aria-current={i === sprint.phase ? 'step' : undefined}
-              >
-                {i < sprint.phase ? <Check size={16} /> : null}
-                {t('phase.' + p.kind)}
-              </li>
-            ))}
-          </ol>
-          {!activeHere ? (
-            <div className="sprint-paused">
-              <h2>{t('phase.' + phase?.kind)}</h2>
-              <p>{t('paused')}</p>
-              <button
-                className="primary"
-                disabled={pending}
-                onClick={() => void act('resume')}
-              >
-                <Play size={17} />
-                {t(sprint.budgetUsedMs ? 'resume' : 'start')}
-              </button>
-            </div>
-          ) : phase?.kind === 'recall' ? (
-            <div className="sprint-recall">
-              <h2>{t('phase.recall')}</h2>
-              <p>{t('recallPrompt')}</p>
-              {phase.ids.map((id) => {
-                const node = data.nodes.find((n) => n.id === id);
-                return (
-                  node && (
-                    <article key={id}>
-                      <h3>{node.title}</h3>
-                      {showRecall && <MathText>{node.description}</MathText>}
-                    </article>
-                  )
-                );
-              })}
-              <div className="learning-actions">
-                <button
-                  className="secondary"
-                  onClick={() => setShowRecall(!showRecall)}
-                >
-                  {t(showRecall ? 'hideRecall' : 'showRecall')}
-                </button>
-                <button
-                  className="primary"
-                  disabled={pending}
-                  onClick={() => void act('next')}
-                >
-                  {t('next')}
-                  <ArrowRight size={16} />
-                </button>
-              </div>
-            </div>
-          ) : !items.length ? (
-            <div className="sprint-paused">
-              <p>{t('noQuestions')}</p>
-              <button className="secondary" onClick={() => void act('next')}>
-                {t('next')}
-              </button>
-            </div>
-          ) : phase?.kind === 'check' ? (
-            <AssessmentRoom
-              key={phaseId}
-              session={{ ...currentSession, mode: 'test', sprint: true }}
-              finish={() => void act('next')}
-              savedExit={() => void act('pause', true)}
-            />
-          ) : (
-            <StudyView
-              key={phaseId}
-              sprint
-              session={currentSession}
-              finish={() => void act('next')}
-              savedExit={() => void act('pause', true)}
-            />
-          )}
-          <div className="sprint-bottom">
-            {activeHere && phase?.kind === 'practice' && (
-              <button
-                className="quiet"
-                disabled={pending}
-                onClick={() => void act('next')}
-              >
-                {t('next')}
-              </button>
-            )}
-            {endConfirm ? (
-              <div
-                role="group"
-                className="learning-actions"
-                aria-label={t('endPrompt')}
-              >
-                <span>{t('endPrompt')}</span>
-                <button
-                  className="secondary"
-                  disabled={pending}
-                  onClick={() => void act('finish')}
-                >
-                  {t('end')}
-                </button>
-                <button className="quiet" onClick={() => setEndConfirm(false)}>
-                  {tr('common:取消')}
-                </button>
-              </div>
-            ) : (
-              <button className="quiet" onClick={() => setEndConfirm(true)}>
-                {t('end')}
-              </button>
-            )}
-          </div>
-        </>
+        ))}
+      </dl>
+      {checkCanGrade && !reviewSaved && (
+        <button
+          className="secondary"
+          disabled={pending}
+          onClick={() => void gradeSavedCheck()}
+        >
+          {t('gradeSaved')}
+        </button>
       )}
+      {reviewSaved?.session && <AssessmentRoom session={reviewSaved.session}
+        finish={() => setReviewSaved(undefined)} savedExit={() => setReviewSaved(undefined)} />}
+      <Coverage scope={sprint.scope} />
+      {!!summary.needsReview.length && <section className="sprint-review-sheet">
+        <h2>{t('needsReview', { count: summary.needsReview.length })}</h2>
+        <ol>
+          {summary.needsReview.map(e => {
+            const question = questions.get(e.questionId) ??
+              data.historicalQuestions?.find(q => q.id === e.questionId);
+            const node = data.nodes.find(n => n.id === e.nodeId);
+            return <li key={e.id}>
+              <strong>{node?.title ?? e.nodeId}</strong>
+              {question && <MathText>{question.prompt}</MathText>}
+              {question && (question.explanation || question.answer) && <div className="sprint-review-check">
+                <span>{t(question.explanation ? 'keyPoint' : 'reference')}</span>
+                <MathText>{question.explanation || question.answer}</MathText>
+              </div>}
+            </li>;
+          })}
+        </ol>
+      </section>}
+      <div className="learning-actions">
+        <button className="primary" onClick={() => navigate('home')}>
+          {t('home')}
+        </button>
+        <button
+          className="quiet"
+          onClick={() =>
+            navigate('results', 'all', 'report:' + sprint.examId)
+          }
+        >
+          {t('report')}
+        </button>
+      </div>
     </section>
   );
 }

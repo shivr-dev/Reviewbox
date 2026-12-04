@@ -28,6 +28,7 @@ import {
   X,
 } from 'lucide-react';
 import { Progress } from '@/components/ui/progress';
+import GuidedFocusHeader, { type GuidedFocusHeaderRenderer } from './guided-focus-header';
 import { useReview } from './review-context';
 import { buildQueue } from '@/lib/engine';
 import {
@@ -57,6 +58,8 @@ export default function StudyView({
   finish,
   sprint = false,
   savedExit = finish,
+  renderFocusHeader = props => <GuidedFocusHeader {...props} />,
+  focusMenuItems,
 }: {
   session: {
     id: string;
@@ -67,6 +70,8 @@ export default function StudyView({
   finish: () => void;
   sprint?: boolean;
   savedExit?: () => void;
+  renderFocusHeader?: GuidedFocusHeaderRenderer;
+  focusMenuItems?: ReactNode;
 }) {
   const { data, start, refresh, notify, aiReady, navigate } = useReview();
   const [processHint, setProcessHint] = useState(false);
@@ -194,12 +199,13 @@ export default function StudyView({
     draftWrite.current={save,timer:setTimeout(()=>{save();draftWrite.current=null;},350)};
   }
   const mathematicalBlank=q?.type==='blank'&&['math','physics'].includes(q.subject);
-  const guided = focusMode && session?.mode === 'review' && !sprint;
+  const guided = (sprint || focusMode) && session?.mode === 'review';
   useLayoutEffect(() => {
-    if (!done || !guided) return;
+    if (!guided || (!done && !sprint)) return;
     if (stageRef.current) stageRef.current.scrollTop = 0;
-    completionTitle.current?.focus({ preventScroll: true });
-  }, [done, guided]);
+    if (done) completionTitle.current?.focus({ preventScroll: true });
+    else stageRef.current?.querySelector<HTMLElement>('[data-assessment-heading]')?.focus({ preventScroll: true });
+  }, [done, guided, index, sprint]);
   const checked = !guided || !q || !revealed || !answer.trim() ? null
     : grade && grade.maxScore > 0 ? grade.score / grade.maxScore
     : mathematicalBlank ? mathCheck?.status === 'equivalent' ? 1 : mathCheck?.status === 'not-equivalent' ? 0 : null
@@ -556,13 +562,15 @@ export default function StudyView({
   useEffect(() => {
     if (!q || done) return;
     const keys = (e: KeyboardEvent) => {
+      const target = e.target instanceof HTMLElement ? e.target : null;
       if (
-          ['INPUT', 'TEXTAREA','MATH-FIELD'].includes((e.target as HTMLElement)?.tagName) ||
+        target?.closest('input, textarea, select, math-field, [contenteditable=true]') ||
         busy
       )
         return;
       if (
         e.code === 'Space' &&
+        !target?.closest('button, summary, a[href]') &&
         !revealed &&
         q.type !== 'subjective' &&
         session?.mode !== 'test'
@@ -993,7 +1001,7 @@ export default function StudyView({
       <NaviLearningWorkspace key={q.id} question={q} answer={answer} grade={grade} focused={focusMode} protected={isTest||sprint} onFocus={setFocusMode} onHelp={()=>openNavi({type:'question',id:q.id})} onAssistance={level=>setHintLevel(old=>{const levels=['light','method','step','answer'] as const;return levels[Math.max(level-1,old?levels.indexOf(old):0)];})}>
       <article className="question-card" key={q.id}>
         {guided && questionScaffold}
-        {guided ? <GuidedQuestionPrompt prompt={q.prompt} /> : (
+        {guided ? <GuidedQuestionPrompt prompt={q.prompt} focusTarget={sprint} /> : (
           <h2 className="question-prompt"><MathText>{q.prompt}</MathText></h2>
         )}
         {q.passage && !q.prompt.includes(q.passage) && (
@@ -1242,16 +1250,13 @@ export default function StudyView({
     >
       {guided ? (
         <>
-          <header className="guided-progress-header">
-            <button type="button" className="quiet guided-exit" onClick={done ? leaveSummary : saveExit}
-              aria-label={tr(done ? 'common:返回学习安排' : 'study:保存并退出')} title={tr(done ? 'common:返回学习安排' : 'study:保存并退出')}><X size={23} /></button>
-            <div className="guided-progress">
-              <Progress value={done ? 100 : ((index + Number(revealed)) / sessionItems.length) * 100}
-                aria-label={tr('study:第') + (done ? sessionItems.length : index + 1) + ' / ' + sessionItems.length + tr('study:题')} />
-              <span>{done ? sessionItems.length : index + 1} / {sessionItems.length}</span>
-            </div>
-            <div className="guided-header-actions">
-            {!done && <details className="guided-tools" onKeyDown={(event) => {
+          {renderFocusHeader({
+            onExit: done && !sprint ? leaveSummary : saveExit,
+            exitLabel: tr(done && !sprint ? 'common:返回学习安排' : 'study:保存并退出'),
+            progress: done ? 100 : ((index + Number(revealed)) / sessionItems.length) * 100,
+            position: (done ? sessionItems.length : index + 1) + ' / ' + sessionItems.length,
+            progressLabel: tr('study:第') + (done ? sessionItems.length : index + 1) + ' / ' + sessionItems.length + tr('study:题'),
+            children: (!done || focusMenuItems) && <details className="guided-tools" onKeyDown={(event) => {
               if (event.key !== 'Escape' || !event.currentTarget.open) return;
               event.stopPropagation();
               event.currentTarget.open = false;
@@ -1259,6 +1264,7 @@ export default function StudyView({
             }}>
               <summary aria-label={tr('common:更多选项')} title={tr('common:更多选项')}><MoreHorizontal size={21} /></summary>
               <div className="guided-tools-popover">
+                {!done && <>
                 <button type="button" className="quiet" onClick={(e) => {
                   setScratchOpen(v => !v);
                   const menu = e.currentTarget.closest('details');
@@ -1277,13 +1283,13 @@ export default function StudyView({
                 </details>
                 <div className="guided-tools-secondary">
                   <QuestionReviewButton question={q} />
-                  <button type="button" className="quiet" onClick={toggleFocus}>{tr('study:退出沉浸')}</button>
+                  {!sprint && <button type="button" className="quiet" onClick={toggleFocus}>{tr('study:退出沉浸')}</button>}
                 </div>
+                </>}
+                {focusMenuItems}
               </div>
-            </details>}
-              <span className="guided-wordmark" lang="en">Reviewbox<span aria-hidden="true">.</span></span>
-            </div>
-          </header>
+            </details>,
+          })}
           <div className="guided-canvas">
             <main className="guided-stage" ref={stageRef}>
               {!done && data.questions.find(x => x.id === q.id)?.reviewStatus === 'paused' &&
@@ -1297,10 +1303,10 @@ export default function StudyView({
                 </span></strong>}
                 {(naviFeedback || showHint) && <p><MathText>{naviFeedback || showHint}</MathText></p>}
               </div>}
-              <div className="guided-mentor">
+              {!sprint && <div className="guided-mentor">
                 <NaviButton iconOnly target={{type:'question',id:q.id}}
                   motion={done ? 'idle' : feedback === 'correct' ? 'success' : feedback === 'review' ? 'error' : 'idle'} />
-              </div>
+              </div>}
               <div className="guided-actions" data-action={!done && answerPanelOpen && !grade ? 'rating' : undefined}>
                 {done ? summaryAction : answerPanelOpen ? (grade ? saveGrade : ratingActions) : revealed ? reopenAnswer : practiceActions}
               </div>

@@ -190,6 +190,140 @@
   min-height: 94px; padding: 0 14px 17px; position: relative;
 }
 .guided-mentor { align-self: end; position: relative; z-index: 2; }
+.sprint-focus-room {
+  position: relative;
+  height: max(30rem, calc(100dvh - 143px));
+  background: var(--rb-paper);
+}
+.sprint-focus-room.sprint-immersive {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  height: 100dvh;
+  isolation: isolate;
+}
+:root .sprint-focus-room > .guided-practice:is(.study-surface,.guided-assessment,.sprint-interlude),
+:root[data-review-theme] .sprint-focus-room > .guided-practice {
+  position: relative;
+  inset: auto;
+  z-index: auto;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 0 var(--guided-gutter) var(--guided-bottom);
+  display: grid;
+  grid-template-rows: var(--guided-top) minmax(0, 1fr);
+  overflow: hidden;
+}
+.sprint-focus-room:not(.sprint-immersive) > .guided-practice { padding-inline: 0; }
+.sprint-focus-room .guided-progress-header {
+  grid-template-columns: minmax(0, 1fr) minmax(104px, 620px) minmax(max-content, 1fr);
+  padding-inline: clamp(8px, 2vw, 24px);
+}
+.sprint-focus-room .guided-header-nav { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.sprint-focus-room .guided-exit { flex: none; }
+.sprint-focus-context {
+  min-width: 0;
+  display: grid;
+  gap: 1px;
+}
+.sprint-focus-context > :is(span,strong) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sprint-focus-context span { color: var(--rb-muted); font-size: .74rem; }
+.sprint-focus-context strong { color: var(--rb-violet); font-size: .86rem; }
+.sprint-focus-clock {
+  min-width: 5.1em;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: .3rem;
+  padding: .45rem .55rem;
+  border-radius: 10px;
+  background: var(--rb-wash);
+  color: var(--rb-ink);
+  font-size: .86rem;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+.sprint-focus-room .sprint-focus-pause {
+  display: grid;
+  place-items: center;
+  min-width: 40px;
+  min-height: 44px;
+  padding: 0;
+}
+.sprint-focus-room .guided-tools-popover { inset-inline-end: -74px; }
+.sprint-command-list { display: grid; gap: 4px; }
+.sprint-command-list > button { display: flex; justify-content: flex-start; gap: .55rem; }
+.sprint-command-list > button svg { flex: none; }
+.sprint-focus-room .guided-footer { grid-template-columns: minmax(0, 1fr); }
+.sprint-focus-room .guided-actions[data-action='rating'] { justify-self: center; margin-inline-end: 0; }
+.sprint-focus-room .guided-outcome {
+  position: relative;
+  justify-self: center;
+  grid-column: 1;
+  inset: auto;
+  max-width: min(100%, 410px);
+  margin: 0 0 8px;
+}
+.sprint-focus-room .guided-outcome::after { display: none; }
+.sprint-focus-room .guided-actions > .quiet { margin-bottom: .35rem; }
+.sprint-focus-room .assessment-focus-reading:not(.assessment-focus-results) { margin-block: auto; }
+.sprint-focus-room .assessment-focus-index { justify-content: center; }
+.sprint-interlude-content {
+  width: min(100%, var(--guided-content));
+  margin: auto;
+  text-align: center;
+  animation: guided-task-in .24s var(--rb-ease) both;
+}
+.sprint-interlude-content h1 {
+  margin: 0 0 .75rem;
+  font: 750 clamp(2rem, 6vw, 3.5rem)/1.14 var(--font-display);
+  text-wrap: balance;
+}
+.sprint-interlude-content p { color: var(--rb-muted); margin: 0; }
+.sprint-recall-topics { margin: 1.5rem 0 0; padding: 0; list-style: none; text-align: start; }
+.sprint-recall-topics li { border-top: 1px solid var(--rb-stroke); padding: .75rem 0; }
+.sprint-recall-topics h2 { margin: 0 0 .25rem; font-size: 1rem; }
+.sprint-focus-alert {
+  position: absolute;
+  z-index: 6;
+  inset: calc(var(--guided-top) + .4rem) auto auto 50%;
+  translate: -50% 0;
+  width: min(90%, 32rem);
+  margin: 0;
+  padding: .65rem .9rem;
+  border: 1px solid var(--rb-danger);
+  border-radius: var(--rb-radius-control);
+  background: var(--rb-danger-wash);
+  color: var(--rb-danger);
+  text-align: center;
+}
+body:has(.sprint-focus-room) [data-slot='dialog-content'] { z-index: 111; }
+body:has(.sprint-focus-room) [data-slot='dialog-overlay'] { z-index: 110; }
+@media (max-width: 740px) {
+  .sprint-focus-room { --guided-top: 70px; }
+  .sprint-focus-room .guided-progress-header {
+    grid-template-areas: 'nav tools' 'progress progress';
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: 46px 15px;
+    gap: 0 4px;
+    padding-inline: 3px;
+  }
+  .sprint-focus-room .guided-header-nav { grid-area: nav; gap: 2px; }
+  .sprint-focus-room .guided-header-actions { grid-area: tools; gap: 2px; }
+  .sprint-focus-room .guided-progress { grid-area: progress; padding-inline: 8px; }
+  .sprint-focus-room .sprint-focus-pause { min-width: 33px; }
+  .sprint-focus-room .guided-tools-popover { inset-inline-end: -40px; }
+  .sprint-focus-room .guided-outcome { max-width: 100%; }
+}
+@media (max-width: 390px) {
+  .sprint-focus-context span { display: none; }
+  .sprint-focus-room .sprint-focus-clock svg { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sprint-interlude-content { animation: none; }
+}
 .guided-mentor .guided-navi-button { position: relative; inset: auto; width: 86px; height: 72px; margin: 0; }
 .guided-mentor .guided-navi-button:hover { background: transparent; transform: translateY(-2px); }
 .guided-outcome {
@@ -394,8 +528,9 @@ body:has(.navi-conversation) .guided-outcome::after { display: none; }
 :root .navi-conversation .navi-input-shell .navi-send { bottom: 4px; right: 4px; border-radius: 50%; }
 :root .navi-conversation .navi-input-shell:focus-within { border-color: var(--rb-violet); box-shadow: 0 0 0 2px var(--rb-wash); }
 .navi-conversation .navi-activity-mark { display: none; }
-body:has(.guided-practice) .alpha-product > .alpha-rail,
-body:has(.guided-practice) .alpha-product-header { visibility: hidden; }
+body:has(.guided-practice):not(:has(.sprint-focus-room:not(.sprint-immersive))) :is(.alpha-product > .alpha-rail, .alpha-product-header) {
+  visibility: hidden;
+}
 .guided-progress [data-slot='progress-track'] { height: 100%; background: transparent; }
 .guided-tools > summary { padding: 0; }
 .guided-session-info, .guided-confidence { border-block-start: 1px solid var(--rb-stroke); padding-top: 4px; }

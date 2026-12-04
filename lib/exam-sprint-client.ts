@@ -1,5 +1,5 @@
 import type { IDBPObjectStore } from 'idb';
-import { sprintTimeLeft, type ExamSprint, type SprintGoal, planExamSprint } from './exam-sprint';
+import { replanExamSprint, sprintTimeLeft, type ExamSprint, type SprintGoal, planExamSprint } from './exam-sprint';
 import { uid, type LocalRecord } from './model';
 import { projectRecords } from './record-projection';
 import { assertWritable, currentNamespace, database } from './store';
@@ -71,11 +71,14 @@ export async function updateExamSprint(id: string, owner: string, command: Sprin
     const left = sprintTimeLeft(current, now);
     const budgetUsedMs = current.minutes * 60_000 - left;
     const phase = current.phase + Number(command === 'next');
-    const end = command === 'finish' || !left || phase >= current.phases.length;
+    const phases = command === 'next' && current.adaptive && left && current.phases[current.phase]?.kind !== 'check'
+      ? replanExamSprint(projectRecords((await records.getAll()).filter(r => r.namespace === ns)), current, left / 1000, now)
+      : current.phases;
+    const end = command === 'finish' || !left || phase >= phases.length;
     const running = !end && (command === 'resume' || command === 'tick' ||
       (command === 'next' && current.status === 'running'));
     const next: ExamSprint = {
-      ...current, phase: Math.min(phase,current.phases.length),
+      ...current, phases, phase: Math.min(phase,phases.length),
       status: end ? 'complete' : running ? 'running' : 'paused',
       budgetUsedMs, lastTick: running ? now : undefined, timerOwner: running ? owner : undefined,
       endedAt: end ? new Date(now).toISOString() : undefined,

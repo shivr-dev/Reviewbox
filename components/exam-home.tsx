@@ -28,22 +28,22 @@ export default function ExamHome({planned, onLaunch, blocked = false}: {
   const goal=data.settings.sprintPreferences?.goal??'review';
   const agenda=planned??studyAgenda(data);
   const next=presentHomeAction(agenda.primary,data);
-  const keepCurrent=agenda.primary.kind==='resume';
+  const days=exam?Math.round((Date.parse(exam.date)-Date.parse(today))/86400000):0;
+  const keepCurrent=agenda.primary.kind==='resume' && !active && (!exam || days>1);
   const topics=exam?data.nodes.filter(n=>n.subject===exam.subject&&(!exam.scope.length||exam.scope.includes(n.id))):[];
   const scope=topics.slice(0,3).map(n=>n.title).join(' · ');
   const covered=new Set(sprints.filter(s=>s.examId===exam?.id).flatMap(s=>sprintSummary(data,s).nodeIds));
   const plan=exam&&!active?planExamSprint(data,exam,minutes,goal):null;
-  const practice=plan?.phases.find(p=>p.kind==='practice')??plan?.phases.find(p=>p.kind==='check');
+  const practice=plan?.phases.find(p=>p.kind!=='recall');
   const focusId=practice&&data.questions.find(q=>q.id===practice.ids[0])?.nodeId;
   const focus=data.nodes.find(n=>n.id===focusId)?.title;
-  const days=exam?Math.round((Date.parse(exam.date)-Date.parse(today))/86400000):0;
   return <>
     {exam||active?<section className="exam-home learning-frame">
       <div className="exam-home-main">
         <div className="exam-home-kicker"><CalendarDays size={16}/>{t(active?'resumeTitle':'upNext')}</div>
         <h1>{active?.examTitle??exam?.title}</h1>
         <p className="exam-home-meta">{subjectLabel(active?.subject??exam?.subject??'all')}
-          {exam&&(!active||active.examId===exam.id)&&<> · {formatDate(exam.date+'T12:00:00')} · {days===0?t('today'):t('countdown',{count:days})}</>}
+          {exam&&(!active||active.examId===exam.id)&&<> · {formatDate(exam.date+'T12:00:00')} · {t(days===0?'today':days===1?'tomorrow':'countdown',{count:days})}</>}
         </p>
         {exam&&(!active||active.examId===exam.id)&&<dl className="exam-home-detail">
           <div><dt>{t('target')}</dt><dd>{formatNumber(exam.target)}%</dd></div>
@@ -54,9 +54,9 @@ export default function ExamHome({planned, onLaunch, blocked = false}: {
         <div className="learning-actions">
           {keepCurrent?<button className="primary" disabled={blocked} onClick={()=>onLaunch?onLaunch(next):navigate('plan','all','launch:'+next.id)}>{next.label}<ArrowRight size={17}/></button>:
           <button className="primary" onClick={()=>navigate('sprint',active?.id??exam?.id)}>
-            {active?t('resume'):t('startMinutes',{minutes})}<ArrowRight size={17}/>
+            {active?t('resume'):t('prepare')}<ArrowRight size={17}/>
           </button>}
-          {keepCurrent&&<button className="quiet" onClick={()=>navigate('sprint',active?.id??exam?.id)}>{t('title')}</button>}
+          {keepCurrent&&<button className="quiet" onClick={()=>navigate('sprint',exam?.id)}>{t('title')}</button>}
           {!active&&!keepCurrent&&<button className="quiet" onClick={()=>navigate('results','all','schedule')}>{t('schedule')}</button>}
         </div>
       </div>

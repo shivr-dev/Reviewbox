@@ -47,6 +47,8 @@ export const newAssessment = (s: AssessmentSession): AssessmentDraft => ({
 });
 export const assessmentEventId = (sessionId: string, q: Question) =>
   'assessment-answer:' + sessionId + ':' + q.id;
+export const assessmentNeedsManual = (session: AssessmentSession, question: Question) =>
+  isPinyin(question) || !!session.sprint && question.type === 'subjective';
 export async function scoreAssessment(
   s: AssessmentSession,
   d: AssessmentDraft,
@@ -65,17 +67,17 @@ export async function scoreAssessment(
     const id = assessmentEventId(s.id, q);
     if (existing.has(id)) continue;
     const pinyin = isPinyin(q);
-    if (pinyin && manual?.questionId !== q.id) continue;
-    if (manual && !pinyin) continue;
+    const manualCheck = assessmentNeedsManual(s, q);
+    if (manual ? !manualCheck || manual.questionId !== q.id : manualCheck) continue;
     try {
       const answer = d.answers[q.id] ?? '';
       const grade =
-        q.type === 'subjective' && answer.trim()
+        !manualCheck && q.type === 'subjective' && answer.trim()
           ? await gradeAnswer(q, answer)
           : undefined;
       if (currentNamespace() !== ns)
         throw new Error('账户已切换，已保留批改进度');
-      const score = pinyin
+      const score = manualCheck
         ? manual!.outcome === 'correct'
           ? 1
           : manual!.outcome === 'unsure'
@@ -94,7 +96,7 @@ export async function scoreAssessment(
         subject: q.subject,
         outcome: score >= 0.85 ? 'correct' : score >= 0.4 ? 'unsure' : 'wrong',
         score,
-        source: pinyin ? 'self' : grade ? 'rubric' : 'test',
+        source: manualCheck ? 'self' : grade ? 'rubric' : 'test',
         answer: pinyin ? undefined : answer,
         grade,
         occurredAt: at,
@@ -105,7 +107,7 @@ export async function scoreAssessment(
         difficulty: q.difficulty,
         variant: q.variant,
         usedHint: false,
-        reason: pinyin ? '测试后手动检查' : '专项测试',
+        reason: manualCheck ? '测试后手动检查' : '专项测试',
         sessionId: s.id,
         localDay: localDay(new Date(at)),
         version: 1,
