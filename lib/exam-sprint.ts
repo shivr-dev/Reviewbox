@@ -1,15 +1,22 @@
 import { buildQueue, computeMastery, nodeMastery } from './engine';
 import { examFeedback, validExamDate, validResult } from './exam-outcomes';
 import { dependencyLinks } from './learning-evidence';
-import { objective, reusable } from './learning-intelligence';
+import { attributesFor, objective, reusable } from './learning-intelligence';
 import { isExamScheduled, keyOf, localDay, type AnswerEvent, type Exam, type Mastery, type Question, type QueueItem, type StudyData } from './model';
 import { policyFor } from './policy-config';
+import { weaveAutomaticVariants } from './automatic-variants';
+import { nextIntervention, type SprintIntervention } from './learning-interventions';
+import { analyseExamAlignment, examSourcesId } from './exam-alignment';
+import {
+  distinctSprintQuestion, isIndependentAssessment, isolatesSprintAttribute, planSprintEvaluation,
+  sprintEstimate, sprintExposures, sprintInterventions, sprintMethodKey, type SprintEvaluationPair,
+} from './sprint-evidence';
 
 export const SPRINT_TIMES = [15, 30, 60, 90, 120, 180] as const;
 export const LAST_LOOK_TIMES = [3, 5, 10, 15] as const;
 export const SPRINT_GOALS = ['consolidate', 'weakness', 'check', 'review'] as const;
 export type SprintGoal = typeof SPRINT_GOALS[number];
-export type SprintPhase = { kind: 'recall' | 'diagnose' | 'practice' | 'retest' | 'check'; seconds: number; ids: string[] };
+export type SprintPhase = { kind: 'recall' | 'baseline' | 'diagnose' | 'practice' | 'retest' | 'check'; seconds: number; ids: string[]; investigation?: string; intervention?: SprintIntervention };
 export type SprintPlan = {
   examId: string;
   examTitle: string;
@@ -18,6 +25,7 @@ export type SprintPlan = {
   minutes: number;
   goal: SprintGoal;
   adaptive?: true;
+  evaluation?: SprintEvaluationPair[];
   phases: SprintPhase[];
 };
 export type ExamSprint = SprintPlan & {
@@ -56,8 +64,7 @@ export const sprintJobs = (data: StudyData): ExamSprint[] =>
     Array.isArray(j.phases) && ['running', 'paused', 'complete'].includes(j.status))
     .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
 
-export const expectedSprintSeconds = (item: QueueItem) =>
-  Number.isFinite(item.question.expectedSeconds) ? Math.max(15, item.question.expectedSeconds) : 60;
+export const expectedSprintSeconds = (item: QueueItem) => sprintEstimate(item.question);
 
 export function planExamSprint(data: StudyData, exam: Exam, minutes: number, goal: SprintGoal,
   selected?: string[], now = Date.now(),
@@ -88,8 +95,17 @@ export function planExamSprint(data: StudyData, exam: Exam, minutes: number, goa
   scope.forEach(visit);
   const focus = new Set([...scope, ...required.keys()]);
   if (minutes >= 15) {
-    const plan = { examId: exam.id, examTitle: exam.title, subject: exam.subject, scope, minutes, goal, adaptive: true } as const;
-    const phases = adaptivePhases(data, plan, [], minutes * 60, now, required, states);
+    const total = minutes * 60;
+    const candidates = sprintQuestions(data, scope, now).filter(q => !required.get(q.nodeId)?.length);
+    const evaluation = planSprintEvaluation(candidates, sprintExposures(data),
+      total * .45, Math.min(480, total * .15), Math.min(600, total * .25));
+    const plan = { examId: exam.id, examTitle: exam.title, subject: exam.subject, scope, minutes, goal, adaptive: true,
+      evaluation: evaluation.length ? evaluation : undefined } as const;
+    const ids = evaluation.map(pair => pair.before.id);
+    const selectedIds = new Set(ids);
+    const seconds = candidates.filter(q => selectedIds.has(q.id)).reduce((sum,q) => sum + sprintEstimate(q), 0);
+    const baseline: SprintPhase[] = ids.length ? [{kind:'baseline', ids, seconds}] : [];
+    const phases = [...baseline, ...adaptivePhases(data, plan, baseline, total - seconds, now, required, states)];
     return phases.length ? { ...plan, phases } : null;
   }
   const feedback = data.exams
@@ -159,7 +175,7 @@ export function sprintSummary(data: StudyData, sprint: ExamSprint) {
   const answers = data.events.filter(e => !e.voidedBy && phases.has(e.sessionId));
   return {
     answers,
-    nodeIds: [...new Set(answers.map(e => e.nodeId))],
+    nodeIds: [...new Set(answers.filter(e => e.learningEvidence?.sprintAssessment !== 'baseline').map(e => e.nodeId))],
     effectiveMs: answers.reduce((total, e) => total + Math.max(0, e.activeThinkMs || 0), 0),
     elapsedMs: sprint.endedAt ? Math.max(0, Date.parse(sprint.endedAt) - Date.parse(sprint.startedAt)) : 0,
     needsReview: [...latestAnswers(answers).values()].filter(e => e.score < .85),
@@ -176,12 +192,9 @@ export function examScope(data: StudyData, exam: Pick<Exam, 'subject' | 'scope'>
     .map(n => n.id);
 }
 
-const methodKey = (q: Question) => JSON.stringify([q.nodeId, q.skillId, q.type]);
-const estimate = (q: Question) => expectedSprintSeconds({question: q, priority: 0, reason: ''});
+const methodKey = sprintMethodKey;
+const estimate = sprintEstimate;
 const weak = (event?: AnswerEvent) => !!event && (event.score < .85 || event.outcome !== 'correct');
-const independent = (event: AnswerEvent) => !event.usedHint && !event.hintLevel &&
-  !event.learningEvidence?.suspect && (event.source === 'test' || event.source === 'rubric') &&
-  (event.learningEvidence?.assessment === 'objective' || event.learningEvidence?.assessment === 'rubric');
 
 function latestAnswers(events: AnswerEvent[], key = (event: AnswerEvent) => event.questionId) {
   const latest = new Map<string, AnswerEvent>();
@@ -237,7 +250,8 @@ export function sprintCoverage(questions: Question[], events: AnswerEvent[]) {
   const seen = new Set<string>();
   const checks: AnswerEvent[] = [];
   for (const event of relevant.filter(e => !e.voidedBy).sort((a,b) => a.occurredAt.localeCompare(b.occurredAt))) {
-    if (!seen.has(event.questionId) && independent(event)) checks.push(event);
+    if (!seen.has(event.questionId) && event.learningEvidence?.sprintAssessment !== 'baseline' &&
+      isIndependentAssessment(event)) checks.push(event);
     seen.add(event.questionId);
   }
   const verified = latestAnswers(checks, key);
@@ -266,39 +280,81 @@ export function sprintReviewValue({ examWeight, mastery, recentMiss, difficulty,
   return weight * risk * improvability / (Math.max(25, seconds) / 60);
 }
 
-function adaptivePhases(data: StudyData, plan: Pick<SprintPlan, 'scope' | 'goal' | 'subject'>,
+function adaptivePhases(data: StudyData, plan: Pick<SprintPlan, 'examId' | 'scope' | 'goal' | 'subject' | 'evaluation'> & {id?: string},
   completed: SprintPhase[], secondsLeft: number, now: number, prerequisites: Map<string, string[]>,
   mastery: Record<string, Mastery>,
 ): SprintPhase[] {
   const scope = new Set(plan.scope);
   const candidates = sprintQuestions(data, [...scope, ...prerequisites.keys()], now);
+  const exam = data.exams.find(e => e.id === plan.examId);
+  const alignment = data.jobs?.find(j => j.kind === 'exam-alignment' && j.id === examSourcesId(plan.examId));
+  const aligned = new Set(exam && alignment?.sources
+    ? analyseExamAlignment(data, exam, alignment.sources, alignment.packId, now).rows
+      .filter(row => row.method).flatMap(row => row.questionIds) : []);
   const byId = new Map(candidates.map(q => [q.id, q]));
   const events = data.events.filter(e => byId.has(e.questionId));
   const latest = latestAnswers(events);
-  const exposed = new Set(events.map(e => e.questionId));
   const methods = latestAnswers(events, e => methodKey(byId.get(e.questionId)!));
   const used = new Set(completed.flatMap(p => p.ids));
+  const exposed = sprintExposures(data, used);
+  const pairedChecks = new Set(plan.evaluation?.map(pair => pair.after.id));
+  const practiceAnchors = new Set(plan.evaluation?.map(pair => pair.practice.id));
+  const reservedQuestions = (plan.evaluation ?? []).flatMap(({after, delayed}) =>
+    [byId.get(after.id), delayed && byId.get(delayed.id)].filter((q): q is Question => !!q));
+  const phaseIds = new Set(plan.id ? completed.map((_, index) => plan.id + ':phase:' + index) : []);
+  const hypotheses = sprintInterventions(data, events, phaseIds);
+  const learningPhaseIds = new Set(plan.id ? completed.flatMap((phase,index) =>
+    ['practice','diagnose','retest'].includes(phase.kind) ? [plan.id + ':phase:' + index] : []) : []);
+  const studied = new Set(events.filter(e => !e.voidedBy && learningPhaseIds.has(e.sessionId)).map(e => e.questionId));
+  const nodes = new Map(data.nodes.map(n => [n.id, n]));
+  const investigate = new Map<string, { attribute: string; kind: SprintIntervention }>();
+  const completedEvidence = completed.flatMap((phase, index) => {
+    const question = byId.get(phase.ids[0]);
+    if (!phase.investigation || !question) return [];
+    const sessionId = plan.id + ':phase:' + index;
+    const event = events.find(e => e.questionId === question.id && e.sessionId === sessionId && !e.voidedBy);
+    return [{phase, event, nodeId:question.nodeId}];
+  });
   const retried = new Set(completed.filter(p => p.kind === 'retest').flatMap(p => p.ids));
   const ready = (q: Question) => !(prerequisites.get(q.nodeId)?.length);
   const direct = candidates.filter(q => scope.has(q.nodeId) && ready(q));
   const localToday = localDay(new Date(now));
   const revisit = direct.filter(q => {
     const last = latest.get(q.id);
-    return last?.localDay === localToday && weak(last) && !retried.has(q.id);
+    return last?.localDay === localToday && weak(last) && !retried.has(q.id) &&
+      reservedQuestions.every(reserved => distinctSprintQuestion(q, reserved));
   });
   const fresh = (q: Question) => !used.has(q.id) && latest.get(q.id)?.localDay !== localToday;
-  const practicePool = candidates.filter(q => ready(q) && fresh(q));
+  const practicePool = candidates.filter(q => ready(q) && fresh(q) &&
+    reservedQuestions.every(reserved => distinctSprintQuestion(q, reserved)));
+  for (const question of practicePool) {
+    if (exposed(question)) continue;
+    const hypothesis = hypotheses.find(h => isolatesSprintAttribute(question, nodes.get(question.nodeId), h));
+    if (!hypothesis) continue;
+    const history = completedEvidence.filter(h => h.nodeId === question.nodeId && h.phase.investigation === hypothesis.attribute);
+    const kind = nextIntervention(history);
+    if (kind && (kind !== 'teach' || question.verified && !!question.explanation.trim()))
+      investigate.set(question.id, { attribute: hypothesis.attribute, kind });
+  }
   const nodeWeights = new Map([...prerequisites.keys()].map(id => {
-    const node = data.nodes.find(n => n.id === id);
-    return [id, {weight: node?.examWeight ?? .5, feedback: examFeedback(data, plan.subject, id, now)?.boost ?? 0}];
+    const node = nodes.get(id);
+    const feedback = examFeedback(data, plan.subject, id, now);
+    const review = feedback?.exam.review;
+    return [id, {weight: node?.examWeight ?? .5, boost: feedback?.boost ?? 0,
+      causes: review?.followUp && review.nodeIds.includes(id) ? review.causes : []}];
   }));
   const values = new Map(candidates.map(q => {
     const state = mastery[keyOf(q.nodeId, q.skillId)];
     const evidence = methods.get(methodKey(q));
-    const {weight, feedback} = nodeWeights.get(q.nodeId) ?? {weight: .5, feedback: 0};
+    const {weight, boost, causes} = nodeWeights.get(q.nodeId) ?? {weight: .5, boost: 0, causes: []};
+    const attrs = causes.length ? attributesFor(q, nodes.get(q.nodeId)) : [];
+    const addressesFeedback = (causes.includes('calculation') && attrs.includes('calculation')) ||
+      (causes.includes('reading') && attrs.includes('evidence')) ||
+      (causes.includes('concept') && attrs.some(a => a === 'causal' || a === 'application'));
     const value = sprintReviewValue({
       examWeight: weight, mastery: state?.attemptCount ? state.mastery : undefined,
-      recentMiss: weak(evidence), difficulty: q.difficulty, seconds: estimate(q), feedback,
+      recentMiss: weak(evidence), difficulty: q.difficulty, seconds: estimate(q),
+      feedback: boost + (addressesFeedback ? .1 : 0) + (aligned.has(q.id) ? .12 : 0),
     });
     const goalWeight = plan.goal === 'weakness' && weak(evidence) ? 1.35 :
       plan.goal === 'consolidate' && q.difficulty <= 2 ? 1.25 : 1;
@@ -308,6 +364,11 @@ function adaptivePhases(data: StudyData, plan: Pick<SprintPlan, 'scope' | 'goal'
     const phase: SprintPhase = {kind, ids: [], seconds: 0};
     const covered = new Set<string>();
     const ordered = [...questions].sort((a, b) =>
+      (kind === 'check' ? Number(pairedChecks.has(b.id)) - Number(pairedChecks.has(a.id)) : 0) ||
+      (kind === 'check' ? Number(!!b.transferFrom && studied.has(b.transferFrom)) -
+        Number(!!a.transferFrom && studied.has(a.transferFrom)) : 0) ||
+      (kind === 'practice' ? Number(investigate.has(b.id)) - Number(investigate.has(a.id)) ||
+        Number(practiceAnchors.has(b.id)) - Number(practiceAnchors.has(a.id)) : 0) ||
       Number(scope.has(a.nodeId)) - Number(scope.has(b.nodeId)) ||
       values.get(b.id)! - values.get(a.id)! || estimate(a) - estimate(b));
     for (const diverse of [true, false]) {
@@ -316,7 +377,8 @@ function adaptivePhases(data: StudyData, plan: Pick<SprintPlan, 'scope' | 'goal'
         const key = methodKey(question);
         if (phase.ids.length >= cap || phase.ids.includes(question.id) ||
             (kind !== 'retest' && used.has(question.id)) ||
-            (diverse && covered.has(key)) || phase.seconds + cost > budget) continue;
+            (diverse && covered.has(key)) || phase.seconds + cost > budget ||
+            (kind === 'check' && phase.ids.some(id => !distinctSprintQuestion(question, byId.get(id)!)))) continue;
         phase.ids.push(question.id);
         used.add(question.id);
         covered.add(key);
@@ -335,11 +397,14 @@ function adaptivePhases(data: StudyData, plan: Pick<SprintPlan, 'scope' | 'goal'
   }
   const checkPool = direct.filter(q =>
     (objective(q) || q.type === 'subjective' && q.answer.trim()) &&
-    !exposed.has(q.id) && holdForPractice.get(methodKey(q)) !== q.id);
-  const diagnosticPool = direct.filter(q => !methods.has(methodKey(q)) && !exposed.has(q.id));
-  const reservedForCheck = checkPool.length > 1 || plan.goal === 'check' || !practicePool.length;
-  const checkCap = plan.goal === 'check' ? 10 : Math.min(10, Math.ceil(checkPool.length * .4));
-  const check = take('check', reservedForCheck ? checkPool : [], available * (plan.goal === 'check' ? .65 : .24), checkCap);
+    !exposed(q) && (pairedChecks.has(q.id) || (!practiceAnchors.has(q.id) && holdForPractice.get(methodKey(q)) !== q.id &&
+      reservedQuestions.every(reserved => distinctSprintQuestion(q, reserved)))));
+  const diagnosticPool = direct.filter(q => !methods.has(methodKey(q)) && !exposed(q));
+  const reservedForCheck = pairedChecks.size || checkPool.length > 1 || plan.goal === 'check' || !practicePool.length;
+  const checkCap = plan.goal === 'check' ? 10 : Math.max(pairedChecks.size, Math.min(10, Math.ceil(checkPool.length * .4)));
+  const pairedSeconds = checkPool.filter(q => pairedChecks.has(q.id)).reduce((sum,q) => sum + estimate(q), 0);
+  const check = take('check', reservedForCheck ? checkPool : [],
+    Math.min(available, Math.max(pairedSeconds, available * (plan.goal === 'check' ? .65 : .24))), checkCap);
   const afterCheck = available - check.seconds;
   const diagnose = take('diagnose', completed.length ? [] : diagnosticPool, Math.min(480, afterCheck * .28), 6);
   const retest = take('retest', revisit.filter(q => !used.has(q.id) || completed.some(p => p.ids.includes(q.id))),
@@ -347,8 +412,31 @@ function adaptivePhases(data: StudyData, plan: Pick<SprintPlan, 'scope' | 'goal'
   const phases = [diagnose];
   let budget = afterCheck - diagnose.seconds - retest.seconds;
   while (budget >= 15) {
-    const phase = take('practice', practicePool, Math.min(900, budget), 8);
+    const groupBudget = Math.min(900, budget);
+    const probes = practicePool.filter(q => !used.has(q.id) && investigate.has(q.id) && estimate(q) <= groupBudget);
+    const phase = take('practice', probes.length ? probes : practicePool, groupBudget, probes.length ? 1 : 8);
     if (!phase.ids.length) break;
+    if (plan.goal !== 'check' && !probes.length && phase.ids.length < 8) {
+      const original = phase.ids.map(id => ({ question: byId.get(id)!, reason: '', priority: 0 }));
+      const enriched = weaveAutomaticVariants(data, original, {
+        now, max: 1, seconds: groupBudget - phase.seconds, estimate,
+        allowed: q => !used.has(q.id) && reservedQuestions.every(reserved => distinctSprintQuestion(q, reserved)),
+      });
+      for (const {question} of enriched) {
+        if (used.has(question.id)) continue;
+        used.add(question.id);
+        phase.seconds += estimate(question);
+      }
+      phase.ids = enriched.map(({question}) => question.id);
+    }
+    const directive = investigate.get(phase.ids[0]);
+    phase.investigation = directive?.attribute;
+    phase.intervention = directive?.kind;
+    if (phase.investigation) {
+      const node = byId.get(phase.ids[0])?.nodeId;
+      for (const [id, directive] of investigate)
+        if (directive.attribute === phase.investigation && byId.get(id)?.nodeId === node) investigate.delete(id);
+    }
     phases.push(phase);
     budget -= phase.seconds;
   }

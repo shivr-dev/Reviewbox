@@ -203,6 +203,20 @@ export default function AssessmentRoom({
     } catch {}
   }
   if (!q) return null;
+  if (draft.status === 'complete' && session.sprintAssessment === 'baseline') {
+    return (
+      <AssessmentFocus title={session.title} total={session.items.length} position={Object.values(draft.answers).filter(a => a.trim()).length}
+        progress={100} onExit={() => void exit(false)} exitLabel={tr('study:保存并退出')} renderFocusHeader={renderFocusHeader}
+        actions={<button type="button" className="primary" onClick={() => void exit()}>{tr('dashboard:sprint.next')}<ArrowRight size={16}/></button>}>
+        <div className="guided-stage">
+          <div className="sprint-interlude-content">
+            <h1>{tr('dashboard:sprint.baselineSaved')}</h1>
+            <p>{tr('dashboard:sprint.baselineSaved.detail')}</p>
+          </div>
+        </div>
+      </AssessmentFocus>
+    );
+  }
   if (draft.status !== 'answering') {
     const pending = session.items.filter(
       ({ question: q }) =>
@@ -505,7 +519,7 @@ export default function AssessmentRoom({
               <button className="primary" onClick={() => move(draft.index + 1)}>{tr("study:下一题")}<ArrowRight size={16} />
               </button>
             ) : (
-              <button className="primary" onClick={() => setConfirm(true)}>{tr("study:交卷并查看解析")}</button>
+              <button className="primary" onClick={() => setConfirm(true)}>{tr(session.sprintAssessment === 'baseline' ? 'study:确认交卷' : 'study:交卷并查看解析')}</button>
             )}
     </>
   );
@@ -513,7 +527,7 @@ export default function AssessmentRoom({
       <Dialog open={confirm} onOpenChange={setConfirm}>
         <DialogContent>
           <DialogTitle>{tr("study:交卷并开始检查？")}</DialogTitle>
-          <DialogDescription>{session.sprint ? tr('dashboard:sprint.checkSubmit') : tr("study:交卷后不能修改原作答。拼音写字题将在交卷后对照标准答案手动检查。")}</DialogDescription>
+          <DialogDescription>{session.sprintAssessment === 'baseline' ? tr('dashboard:sprint.baselineSaved.detail') : session.sprint ? tr('dashboard:sprint.checkSubmit') : tr("study:交卷后不能修改原作答。拼音写字题将在交卷后对照标准答案手动检查。")}</DialogDescription>
           <div className="button-row">
             <button className="secondary" onClick={() => setConfirm(false)}>{tr("study:继续作答")}</button>
             <button className="primary" onClick={() => void submit()}>{tr("study:确认交卷")}</button>

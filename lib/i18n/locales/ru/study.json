@@ -1,4 +1,5 @@
 {
+  "variant.badge": "Вариант",
   "navi.analysis.complete": "Анализ завершён · Показать краткое описание",
   "navi.analysis.progress.loading-pack": "Поиск учебного пакета",
   "navi.analysis.progress.found-knowledge": "Найдены связанные темы",
@@ -11,6 +12,8 @@
   "navi.analysis.summary.study": "Рекомендации основаны на текущем плане обучения",
   "navi.analysis.summary.citations": "Проверены формат ответа и источники цитат",
   "navi.analysis.summary.response": "Проверен формат ответа",
+  "例题分析": "Разбор примера",
+  "课件已就绪，请确认后继续。": "Материал готов. Подтвердите, чтобы продолжить.",
   "math.fieldLabel": "Математический ответ",
   "math.placeholder": "Введите формулу",
   "math.分数": "Дробь",

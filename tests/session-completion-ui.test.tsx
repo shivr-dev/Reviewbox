@@ -10,6 +10,7 @@ import { loadData, put, switchAccount } from '../lib/store';
 import { parseImportText } from '../lib/import-skill';
 import { learningTemplate } from '../lib/import-templates';
 import { computeMastery } from '../lib/engine';
+import { autoVariantPrefix } from '../lib/automatic-variants';
 const { JSDOM } = createRequire(import.meta.url)('jsdom');
 
 test('final answer transitions to summary inside Guided Focus and exits only on request', async () => {
@@ -60,6 +61,9 @@ test('final answer transitions to summary inside Guided Focus and exits only on 
     const imported = parseImportText(learningTemplate('choice'));
     const q = {
       ...imported.questions[0],
+      id: autoVariantPrefix + 'completion-test',
+      transferFrom: imported.questions[0].id,
+      verified: true,
       type: 'recall' as const,
       prompt: '回忆本题定义',
     };
@@ -136,6 +140,9 @@ test('final answer transitions to summary inside Guided Focus and exits only on 
     await act(async()=>{await new Promise(r=>setTimeout(r,1700))});
     const originalCanvas = document.querySelector(".guided-canvas");
     assert.ok(originalCanvas);
+    const variantBadge = originalCanvas.querySelector('.question-card .study-variant-label');
+    assert.equal(variantBadge?.textContent, '变式');
+    assert.equal(variantBadge?.parentElement?.firstElementChild, variantBadge);
     await click(/^显示答案$/);
     await click(/^答对/);
     for (let i = 0; i < 30 && !document.querySelector('.session-summary'); i++)

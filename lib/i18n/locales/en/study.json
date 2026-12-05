@@ -1,4 +1,5 @@
 {
+  "variant.badge": "Variant",
   "navi.analysis.complete": "Analysis complete · View summary",
   "navi.edit.title": "This operation",
   "navi.plugins.title": "Local plugins",
@@ -49,6 +50,8 @@
   "navi.analysis.summary.study": "Prepared suggestions based on the existing study plan",
   "navi.analysis.summary.citations": "Checked the response format and citation sources",
   "navi.analysis.summary.response": "Checked the response format",
+  "例题分析": "Worked example",
+  "课件已就绪，请确认后继续。": "The lesson is ready. Confirm to continue.",
   "math.fieldLabel": "Math answer",
   "math.placeholder": "Enter a formula",
   "math.分数": "Fraction",

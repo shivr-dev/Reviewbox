@@ -6,6 +6,7 @@ import {tr, formatDate, formatNumber} from '@/lib/i18n';
 import {localDay} from '@/lib/model';
 import {subjectLabel} from '@/lib/presentation';
 import {buildLastLook, planExamSprint, sprintJobs, sprintSummary, upcomingSchoolExams} from '@/lib/exam-sprint';
+import {delayedSprintId, sprintRetentionQuestions} from '@/lib/sprint-evidence';
 import {completedExams, pendingExamScores, validResult} from '@/lib/exam-outcomes';
 import {studyAgenda, type StudyAction} from '@/lib/study-orchestrator';
 import {presentHomeAction} from '@/lib/presentation';
@@ -43,6 +44,10 @@ export default function ExamHome({planned, onLaunch, blocked = false}: {
   const practice=plan?.phases.find(p=>p.kind!=='recall');
   const focusId=practice&&data.questions.find(q=>q.id===practice.ids[0])?.nodeId;
   const focus=data.nodes.find(n=>n.id===focusId)?.title;
+  const nextDay=sprints.find(s=>s.status==='complete' && s.endedAt &&
+    Date.now()-Date.parse(s.endedAt)<7*86_400_000 &&
+    !data.jobs?.some(job=>job.id==='assessment:'+delayedSprintId(s)&&job.status==='complete') &&
+    sprintRetentionQuestions(data,s).length);
   return <>
     {exam||active?<section className="exam-home learning-frame">
       <div className="exam-home-main">
@@ -77,6 +82,12 @@ export default function ExamHome({planned, onLaunch, blocked = false}: {
         }}>{t('plan')}<ArrowRight size={15}/></button>
       </div>
     </section>:<HomeView direct planned={agenda} onLaunch={onLaunch} blocked={blocked}/>}
+    {nextDay&&!inTimedAssessment&&<section className="exam-home-followup learning-frame">
+      <Clock3 size={18}/><div><h2>{t('evaluation.delayed')}</h2><p>{nextDay.examTitle}</p></div>
+      <button className="quiet" onClick={()=>navigate('sprint',nextDay.id,'retention')}>
+        {t('start')}<ArrowRight size={16}/>
+      </button>
+    </section>}
     {(pending||recent)&&<section className="exam-home-followup learning-frame">
       <Target size={18}/><div><h2>{t('followUp')}</h2><p>{pending?.title??recent!.title} · {t(pending?'scorePending':'scoreSaved')}</p></div>
       <button className="quiet" onClick={()=>navigate('results','all',(pending?'score:':'report:')+(pending?.id??recent!.id))}>

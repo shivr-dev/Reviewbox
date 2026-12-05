@@ -1,4 +1,5 @@
 {
+  "variant.badge": "变式",
   "navi.analysis.complete": "已完成分析 · 查看思考摘要",
   "navi.edit.title": "本次操作",
   "navi.plugins.title": "本机插件",
@@ -49,6 +50,8 @@
   "navi.analysis.summary.study": "基于已有学习计划生成建议",
   "navi.analysis.summary.citations": "已核对回复格式和引用出处",
   "navi.analysis.summary.response": "已核对回复格式",
+  "例题分析": "例题分析",
+  "课件已就绪，请确认后继续。": "课件已就绪，请确认后继续。",
   "math.fieldLabel": "数学答案",
   "math.placeholder": "输入公式",
   "math.分数": "分数",

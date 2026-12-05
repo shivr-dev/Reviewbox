@@ -48,6 +48,11 @@ import StudyView from './study-view';
 import AssessmentRoom from './assessment-room';
 import MathText from './math-text';
 import LastLook from './last-look';
+import SprintEvidencePanel from './sprint-evidence-panel';
+import ExamAlignmentPanel from './exam-alignment-panel';
+import {examStrategySuggestion} from '@/lib/exam-strategy-evidence';
+import { delayedSprintId, sprintRetentionQuestions } from '@/lib/sprint-evidence';
+import { ATTRIBUTE_NAMES } from '@/lib/learning-intelligence';
 import GuidedFocusHeader, { type GuidedFocusHeaderRenderer } from './guided-focus-header';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from './ui/dialog';
 
@@ -62,6 +67,16 @@ export default function ExamSprintView() {
   const { subject, section, data, navigate } = useReview();
   const active = sprintJobs(data).find((s) => s.status !== 'complete');
   const sprint = sprintJobs(data).find((s) => s.id === subject);
+  if (sprint && section === 'retention') {
+    const questions = sprintRetentionQuestions(data, sprint);
+    if (questions.length) {
+      const back = () => navigate('sprint', sprint.id);
+      return <AssessmentRoom key={delayedSprintId(sprint)} finish={back} savedExit={back}
+        renderFocusHeader={props => <GuidedFocusHeader {...props} />}
+        session={{id:delayedSprintId(sprint), mode:'test', sprint:true, sprintAssessment:'retention',
+          title:t('evaluation.delayed'), items:questions.map(question => ({question, priority:0, reason:t('evaluation.delayed')}))}} />;
+    }
+  }
   if (section?.startsWith('last-look:')) {
     const exam = upcomingSchoolExams(data).find(e => e.id === subject);
     const source = sprint ?? exam;
@@ -93,6 +108,7 @@ function SprintSetup({ preferred }: { preferred: string }) {
     exams.find((e) => e.id === preferred)?.id ?? exams[0]?.id ?? '',
   );
   const exam = exams.find((e) => e.id === examId) ?? exams[0];
+  const suggestedGoal = useMemo(() => exam && examStrategySuggestion(data, exam.subject), [data, exam]);
   const [minutes, setMinutes] = useState(
     Math.max(15, data.settings.sprintPreferences?.minutes ?? 30),
   );
@@ -142,9 +158,11 @@ function SprintSetup({ preferred }: { preferred: string }) {
   }
   const scopeIds = scope ?? scopeNodes.map(n => n.id);
   const availableQuestions = sprintQuestions(data, scopeIds);
+  const questionNodes = new Set(availableQuestions.map(q => q.nodeId));
+  const missingTopics = scopeNodes.filter(node => scopeIds.includes(node.id) && !questionNodes.has(node.id));
   const days = exam ? Math.round((Date.parse(exam.date) - Date.parse(today)) / 86_400_000) : 0;
   const timing = !days ? 'today' : days === 1 ? 'tomorrow' : 'countdown';
-  const stageTotals = (['diagnose', 'practice', 'retest', 'check'] as const).flatMap(kind => {
+  const stageTotals = (['baseline', 'diagnose', 'practice', 'retest', 'check'] as const).flatMap(kind => {
     const seconds = plan?.phases.filter(p => p.kind === kind).reduce((sum, p) => sum + p.seconds, 0) ?? 0;
     return seconds ? [{ kind, seconds }] : [];
   });
@@ -203,6 +221,10 @@ function SprintSetup({ preferred }: { preferred: string }) {
               </fieldset>
               <fieldset className="sprint-fieldset">
                 <legend>{t('goal')}</legend>
+                {suggestedGoal && suggestedGoal !== goal && <button type="button" className="quiet"
+                  onClick={() => setGoal(suggestedGoal)}>
+                  {t('transfer.useStrategy', {strategy:t('goal.'+suggestedGoal)})}
+                </button>}
                 <div className="sprint-strategies">
                   {SPRINT_GOALS.map(g => <label key={g}>
                     <input type="radio" name="sprint-goal" checked={g === goal} onChange={() => setGoal(g)} />
@@ -223,6 +245,9 @@ function SprintSetup({ preferred }: { preferred: string }) {
                     )} />{n.title}
                   </label>)}
                 </div>
+                {!!missingTopics.length && <p className="muted">
+                  {t('scopeGap', {topics:missingTopics.map(node => node.title).join(' · ')})}
+                </p>}
               </fieldset>
             </form>
             <aside className="sprint-itinerary" aria-labelledby="sprint-itinerary-heading">
@@ -253,6 +278,11 @@ function SprintSetup({ preferred }: { preferred: string }) {
             </aside>
           </div>
           <Coverage scope={scopeIds} />
+          <ExamAlignmentPanel key={exam.id} exam={exam}
+            onUseScope={ids => {
+              const selected = scopeNodes.filter(n => ids.includes(n.id)).map(n => n.id);
+              if (selected.length) setScope(selected);
+            }} />
         </>
       )}
     </section>
@@ -328,8 +358,8 @@ function SprintRoom({ initial }: { initial: ExamSprint }) {
   const phase = sprint.phases[sprint.phase];
   const phaseId = sprintPhaseId(sprint);
   const questions = useMemo(
-    () => new Map(data.questions.map((q) => [q.id, q])),
-    [data.questions],
+    () => new Map([...data.questions, ...(data.practiceVariants ?? [])].map((q) => [q.id, q])),
+    [data.questions, data.practiceVariants],
   );
   const items: QueueItem[] = (
     phase?.kind === 'recall' ? [] : (phase?.ids ?? [])
@@ -338,7 +368,9 @@ function SprintRoom({ initial }: { initial: ExamSprint }) {
     return question &&
       question.reviewStatus !== 'paused' &&
       (!question.expiresAt || Date.parse(question.expiresAt) > Date.now())
-      ? [{ question, reason: t('title'), priority: 0 }]
+      ? [{ question, reason: t('title'), priority: 0,
+        intervention: phase?.intervention && phase.investigation
+          ? { kind: phase.intervention, attribute: phase.investigation } : undefined }]
       : [];
   });
   const currentSession = {
@@ -495,7 +527,8 @@ function SprintRoom({ initial }: { initial: ExamSprint }) {
   if (sprint.status !== 'complete') {
     const phaseTitle = phase ? t('phase.' + phase.kind) : t('title');
     const hasQuestions = activeHere && items.length > 0;
-    const canSkip = hasQuestions && phase?.kind !== 'check';
+    const testing = phase?.kind === 'baseline' || phase?.kind === 'check';
+    const canSkip = hasQuestions && !testing;
     const menuItems = (
       <div className="sprint-command-list" onClick={event => {
         if ((event.target as Element).closest('button')) {
@@ -525,7 +558,10 @@ function SprintRoom({ initial }: { initial: ExamSprint }) {
       <GuidedFocusHeader {...props} busy={props.busy || pending} context={
         <div className="sprint-focus-context">
           <span title={sprint.examTitle}>{sprint.examTitle}</span>
-          <strong>{phaseTitle}</strong>
+          <strong title={phase?.investigation ? ATTRIBUTE_NAMES[phase.investigation] : undefined}>
+            {phase?.intervention ? t('intervention.'+phase.intervention)
+              : phase?.investigation ? t('evaluation.investigate', {attribute:ATTRIBUTE_NAMES[phase.investigation]}) : phaseTitle}
+          </strong>
         </div>
       }>
         <span className="sprint-focus-clock" role="timer" aria-label={t('remaining')}>
@@ -550,8 +586,9 @@ function SprintRoom({ initial }: { initial: ExamSprint }) {
     );
     return (
       <section className={'sprint-focus-room' + (immersive ? ' sprint-immersive' : '')} aria-label={t('title')}>
-        {hasQuestions ? phase?.kind === 'check' ? (
-          <AssessmentRoom key={phaseId} session={{ ...currentSession, mode: 'test', sprint: true }}
+        {hasQuestions ? testing ? (
+          <AssessmentRoom key={phaseId} session={{ ...currentSession, mode: 'test', sprint: true,
+            sprintAssessment: phase?.kind === 'baseline' ? 'baseline' : 'post' }}
             finish={() => void act('next')} savedExit={() => void act('pause', true)}
             renderFocusHeader={renderFocusHeader} />
         ) : (
@@ -683,6 +720,7 @@ function SprintRoom({ initial }: { initial: ExamSprint }) {
       )}
       {reviewSaved?.session && <AssessmentRoom session={reviewSaved.session}
         finish={() => setReviewSaved(undefined)} savedExit={() => setReviewSaved(undefined)} />}
+      <SprintEvidencePanel sprint={sprint} />
       <Coverage scope={sprint.scope} />
       {!!summary.needsReview.length && <section className="sprint-review-sheet">
         <h2>{t('needsReview', { count: summary.needsReview.length })}</h2>

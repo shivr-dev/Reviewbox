@@ -109,7 +109,8 @@ export function resolveNaviContext(
     provenance: 'question' as NaviContext['provenance'],
   };
   if (target.type === 'question') {
-    const q = data.questions.find((q) => q.id === target.id);
+    const q = data.questions.find((q) => q.id === target.id) ??
+      data.practiceVariants?.find(q => q.id === target.id);
     if (!q) throw new NaviError('context');
     base.title = text(q.prompt, 120);
     base.source_version = naviContentVersion(q);

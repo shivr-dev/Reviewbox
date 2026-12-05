@@ -229,6 +229,7 @@ export type AnswerEvent = {
   learningEvidence?: {
     version: 1;
     assessment: 'objective' | 'rubric' | 'self';
+    sprintAssessment?: 'baseline' | 'post' | 'retention';
     suspect?: boolean;
     signals?: string[];
     verificationOf?: string;
@@ -316,6 +317,7 @@ export type Exam = {
     causes: ('concept' | 'calculation' | 'timing' | 'format' | 'reading')[];
     nodeIds: string[];
     followUp: boolean;
+    lossNotes?: string;
     updatedAt: string;
   };
   simulation?: {
@@ -388,6 +390,8 @@ export type LocalRecord = {
 export type StudyData = {
   /** Read-only snapshots for reports; never enter practice queues. */
   historicalQuestions?: Question[];
+  /** Verified Navi material reserved for practice. */
+  practiceVariants?: Question[];
   jobs?: any[];
   nodes: Node[];
   questions: Question[];
@@ -445,6 +449,7 @@ export type QueueItem = {
   reason: string;
   priority: number;
   scaffold?: string;
+  intervention?: { kind: import('./learning-interventions').SprintIntervention; attribute: string };
 };
 export const keyOf = (nodeId: string, skillId: string) =>
   `${nodeId}::${skillId}`;

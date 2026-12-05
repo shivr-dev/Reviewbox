@@ -3,6 +3,7 @@ import { courseNode, courseQuestions, type Course } from './course-model';
 import { assertWritable, currentNamespace, database, loadData } from './store';
 import { memoryFamily, memoryFingerprint } from './learning-intelligence';
 import { policyFor } from './policy-config';
+import { weaveAutomaticVariants } from './automatic-variants';
 
 const DAY = 86400000;
 export type CourseCompletion = {
@@ -312,7 +313,7 @@ export async function prepareCourseLearningSession(
   }));
   const session = {
     id: crypto.randomUUID(),
-    items,
+    items: phase === 'practice' ? weaveAutomaticVariants(data, items) : items,
     mode: 'review' as const,
     kind: 'session',
     status: 'active',

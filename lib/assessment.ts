@@ -19,6 +19,7 @@ export type AssessmentSession = {
   mode: 'review' | 'test';
   title: string;
   sprint?: boolean;
+  sprintAssessment?: NonNullable<AnswerEvent['learningEvidence']>['sprintAssessment'];
 };
 export type AssessmentDraft = {
   id: string;
@@ -114,6 +115,7 @@ export async function scoreAssessment(
         learningEvidence: {
           version: 1,
           assessment: grade ? 'rubric' : objective(q) ? 'objective' : 'self',
+          sprintAssessment: s.sprintAssessment,
           policy: schedule.policy,
           intervalFactor: schedule.factor,
           memoryFamily: schedule.family,

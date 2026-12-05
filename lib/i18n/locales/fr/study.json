@@ -1,4 +1,5 @@
 {
+  "variant.badge": "Variante",
   "navi.analysis.complete": "Analyse terminée · Voir le résumé",
   "navi.analysis.progress.loading-pack": "Recherche du pack de révision",
   "navi.analysis.progress.found-knowledge": "Notions pertinentes trouvées",
@@ -11,6 +12,8 @@
   "navi.analysis.summary.study": "Les conseils reposent sur le plan de révision existant",
   "navi.analysis.summary.citations": "Le format et les sources citées ont été vérifiés",
   "navi.analysis.summary.response": "Le format de la réponse a été vérifié",
+  "例题分析": "Exemple corrigé",
+  "课件已就绪，请确认后继续。": "Le cours est prêt. Confirmez pour continuer.",
   "math.fieldLabel": "Réponse mathématique",
   "math.placeholder": "Saisir une formule",
   "math.分数": "Fraction",

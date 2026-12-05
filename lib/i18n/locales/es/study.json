@@ -1,4 +1,5 @@
 {
+  "variant.badge": "Variante",
   "navi.analysis.complete": "Análisis completo · Ver resumen",
   "navi.analysis.progress.loading-pack": "Buscando el paquete de aprendizaje",
   "navi.analysis.progress.found-knowledge": "Se encontraron temas relacionados",
@@ -11,6 +12,8 @@
   "navi.analysis.summary.study": "Las sugerencias se basan en el plan de estudio actual",
   "navi.analysis.summary.citations": "Se comprobaron el formato y las fuentes citadas",
   "navi.analysis.summary.response": "Se comprobó el formato de la respuesta",
+  "例题分析": "Ejemplo resuelto",
+  "课件已就绪，请确认后继续。": "El material está listo. Confirma para continuar.",
   "math.fieldLabel": "Respuesta matemática",
   "math.placeholder": "Escribe una fórmula",
   "math.分数": "Fracción",

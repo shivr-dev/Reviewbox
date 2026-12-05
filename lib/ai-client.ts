@@ -28,7 +28,8 @@ export type GenerationJob = {
   /** Tutor previews run the same checks but do not install a question. */
   previewOnly?: boolean;
 };
-async function call(body: any): Promise<any> {
+async function call(body: any, cancellation?: AbortSignal): Promise<any> {
+  const timeout = AbortSignal.timeout(65000);
   const r = await apiFetch('/api/ai', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -36,7 +37,7 @@ async function call(body: any): Promise<any> {
     body: JSON.stringify(body, (key, value) =>
       key === 'media' ? undefined : value,
     ),
-    signal: AbortSignal.timeout(65000),
+    signal: cancellation ? AbortSignal.any([cancellation, timeout]) : timeout,
   });
   const v: any = await r.json();
   if (!r.ok)
@@ -62,12 +63,19 @@ export async function proposeGradingRule(
 export async function resumeVerifiedJob(
   original: GenerationJob,
   progress: (s: string) => void,
+  execution: { signal?: AbortSignal; transient?: boolean } = {},
 ): Promise<Question> {
   const job = { ...original, solvers: [...(original.solvers ?? [])] };
   if (job.status === 'failed' && job.attempt >= 2) job.attempt = 0;
   const originNamespace = currentNamespace();
-  const persist = (kind: 'job' | 'question', payload: any) =>
-    put(kind, payload, payload.id, false, originNamespace);
+  const persist = async (kind: 'job' | 'question', payload: any) => {
+    if (!execution.transient) await put(kind, payload, payload.id, false, originNamespace);
+  };
+  const request = (body: any) => {
+    execution.signal?.throwIfAborted();
+    if (currentNamespace() !== originNamespace) throw new Error('学习账户已切换');
+    return call(body, execution.signal);
+  };
   try {
     while (job.attempt < 2) {
       if (!job.question) {
@@ -76,7 +84,7 @@ export async function resumeVerifiedJob(
         await persist('job', job);
         let result;
         try {
-          result = await call({
+          result = await request({
             action: 'generate',
             node: job.node,
             skill: job.skill,
@@ -118,7 +126,7 @@ export async function resumeVerifiedJob(
       );
       const results = await Promise.allSettled(
         missing.map((i) =>
-          call({ action: 'solve', question: q, slot: i + 1 }).then((v) => ({
+          request({ action: 'solve', question: q, slot: i + 1 }).then((v) => ({
             slot: i,
             solver: v.solver,
           })),
@@ -131,7 +139,7 @@ export async function resumeVerifiedJob(
       await persist('job', job);
       if (results.some((x) => x.status === 'rejected'))
         throw new Error('部分核验暂未完成，可以继续准备');
-      const verdict = await call({
+      const verdict = await request({
         action: 'judge',
         question: q,
         solvers: job.solvers,
@@ -150,6 +158,7 @@ export async function resumeVerifiedJob(
         await persist('job', job);
         continue;
       }
+      execution.signal?.throwIfAborted();
       const ready: Question = {
         ...q,
         cognitiveAttributes: attributesFor(q, job.node),
@@ -197,12 +206,15 @@ export async function generateVerified(
     transferFrom?: Question;
     transferConcept?: string;
     previewOnly?: boolean;
+    signal?: AbortSignal;
+    transient?: boolean;
   } = {},
 ) {
+  const { signal, transient, ...jobOptions } = options;
   const job: GenerationJob = {
     id: 'job:' + crypto.randomUUID(),
     kind: 'generation',
-    ...options,
+    ...jobOptions,
     node,
     skill,
     difficulty,
@@ -213,5 +225,5 @@ export async function generateVerified(
     solvers: [],
     attempt: 0,
   };
-  return resumeVerifiedJob(job, progress);
+  return resumeVerifiedJob(job, progress, { signal, transient });
 }

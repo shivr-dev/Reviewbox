@@ -46,8 +46,11 @@ export async function saveExamReview(id: string, review: Omit<ExamReview,'update
       (!exam.scope.length || exam.scope.includes(n.id))).map(n => n.id));
     if (review.nodeIds.some(node => !allowed.has(node)) ||
       review.causes.some(c => !EXAM_REVIEW_CAUSES.includes(c)) ||
-      !['','below','met','above'].includes(review.expectation)) throw new Error('EXAM_REVIEW_SCOPE');
-    return {...exam, review: {...review, nodeIds:[...new Set(review.nodeIds)], causes:[...new Set(review.causes)], updatedAt:new Date().toISOString()}};
+      !['','below','met','above'].includes(review.expectation) ||
+      review.lossNotes !== undefined && (typeof review.lossNotes !== 'string' || review.lossNotes.length > 4000))
+      throw new Error('EXAM_REVIEW_SCOPE');
+    return {...exam, review: {...review, lossNotes:review.lossNotes?.trim() || undefined,
+      nodeIds:[...new Set(review.nodeIds)], causes:[...new Set(review.causes)], updatedAt:new Date().toISOString()}};
   }, ns);
 }
 export async function saveGpaConfig(raw: GpaConfig | undefined, ns = currentNamespace()) {

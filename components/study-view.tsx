@@ -12,7 +12,7 @@ import {supportsMathInput,type MathAnswerFormat} from '@/lib/math-input-format';
 import {verifyMathAnswer,type MathVerification} from '@/lib/math-verification';
 import { objectiveScore, isPinyin } from '@/lib/question-tools';
 import { questionTopicTitle } from '@/lib/pinyin-collections';
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
@@ -31,6 +31,9 @@ import { Progress } from '@/components/ui/progress';
 import GuidedFocusHeader, { type GuidedFocusHeaderRenderer } from './guided-focus-header';
 import { useReview } from './review-context';
 import { buildQueue } from '@/lib/engine';
+import { isAutomaticVariant } from '@/lib/automatic-variants';
+import { adaptPracticeIntervention } from '@/lib/sprint-evidence';
+import { ATTRIBUTE_NAMES } from '@/lib/learning-intelligence';
 import {
   guessingSignals,
   learningSchedule,
@@ -74,6 +77,9 @@ export default function StudyView({
   focusMenuItems?: ReactNode;
 }) {
   const { data, start, refresh, notify, aiReady, navigate } = useReview();
+  const questionById = useMemo(() => new Map([
+    ...(data.historicalQuestions ?? []), ...data.questions, ...(data.practiceVariants ?? []),
+  ].map(q => [q.id, q])), [data.historicalQuestions, data.questions, data.practiceVariants]);
   const [processHint, setProcessHint] = useState(false);
   const [hintLevel, setHintLevel] = useState<AnswerEvent['hintLevel']>();
   const activeTimer = useRef(createLearningTimer(performance.now()));
@@ -200,6 +206,15 @@ export default function StudyView({
   }
   const mathematicalBlank=q?.type==='blank'&&['math','physics'].includes(q.subject);
   const guided = (sprint || focusMode) && session?.mode === 'review';
+  const [hintOffer, setHintOffer] = useState('');
+  useEffect(() => {
+    if (!q || !guided || done || revealed || answer.trim() || hintLevel || item?.intervention?.kind === 'verify') return;
+    const delay = Math.min(60_000, Math.max(24_000, q.expectedSeconds * 700 || 24_000));
+    const timer = setTimeout(() => {
+      if (document.visibilityState === 'visible') setHintOffer(q.id);
+    }, delay);
+    return () => clearTimeout(timer);
+  }, [q?.id, q?.expectedSeconds, guided, done, revealed, answer, hintLevel, item?.intervention?.kind]);
   useLayoutEffect(() => {
     if (!guided || (!done && !sprint)) return;
     if (stageRef.current) stageRef.current.scrollTop = 0;
@@ -329,13 +344,14 @@ export default function StudyView({
         idleMs: t.idle,
         hintLevel:
           hintLevel ??
-          (item?.scaffold ? 'method' : processHint ? 'step' : undefined),
+          (item?.scaffold || item?.intervention?.kind === 'teach' ? 'method' : processHint ? 'step' : undefined),
         expectedSeconds: q.expectedSeconds,
         difficulty: q.difficulty,
         variant: q.variant,
         usedHint:
           !!hintLevel ||
           !!item?.scaffold ||
+          item?.intervention?.kind === 'teach' ||
           processHint ||
           !!data.jobs?.some(
             (j) =>
@@ -397,7 +413,7 @@ export default function StudyView({
       const fresh = await (
         await import('@/lib/store')
       ).loadData(originNamespace.current);
-      if (fresh.questions.find((x) => x.id === q.id)?.reviewStatus === 'paused')
+      if ([...fresh.questions, ...(fresh.practiceVariants ?? [])].find((x) => x.id === q.id)?.reviewStatus === 'paused')
         throw new Error('这道题已暂停，请保存退出后重新安排练习');
       await put('event', e, e.id, false, originNamespace.current);
       const all = [...results, e];
@@ -436,6 +452,15 @@ export default function StudyView({
             originNamespace.current,
           );
           setExtraItems(nextItems);
+        }
+      }
+      if (!sprint && guided && nextItems === sessionItems && data.settings.assistantAi !== false) {
+        const adapted = adaptPracticeIntervention({...fresh, events:[...fresh.events, e]}, sessionItems, index, e);
+        if (adapted !== sessionItems) {
+          await put('job', {...session, items:adapted, kind:'session', status:'active', createdAt:t.displayed},
+            'active-session', false, originNamespace.current);
+          nextItems = adapted;
+          setExtraItems(adapted);
         }
       }
       if (guided) {
@@ -758,7 +783,7 @@ export default function StudyView({
               </summary>
               <p className="muted">
                 <MathText>
-                  {data.questions.find((q) => q.id === e.questionId)?.prompt}
+                  {questionById.get(e.questionId)?.prompt}
                 </MathText>
               </p>
               {e.learningEvidence?.suspect && (
@@ -771,20 +796,17 @@ export default function StudyView({
                 </p>
               )}
               <p>{tr("study:参考答案：")}<MathText>
-                  {data.questions.find((q) => q.id === e.questionId)?.answer}
+                  {questionById.get(e.questionId)?.answer}
                 </MathText>
               </p>
               <p>
                 <MathText>
                   {
-                    data.questions.find((q) => q.id === e.questionId)
-                      ?.explanation
+                    questionById.get(e.questionId)?.explanation
                   }
                 </MathText>
               </p>
-              {data.questions
-                .find((q) => q.id === e.questionId)
-                ?.solution?.map((step, i) => (
+              {questionById.get(e.questionId)?.solution?.map((step, i) => (
                   <p key={i}>
                     <MathText>{step}</MathText>
                   </p>
@@ -827,7 +849,7 @@ export default function StudyView({
   const saveExit = () => { trackProductEvent('study_saved_exit', 'study'); savedExit(); };
   const metadata = (
       <div className="question-meta">
-        {data.questions.find((x) => x.id === q.id)?.reviewStatus ===
+        {questionById.get(q.id)?.reviewStatus ===
           'paused' && (
           <span role="alert">{tr("study:这道题已暂停，请保存退出后重新安排练习。")}</span>
         )}
@@ -842,6 +864,26 @@ export default function StudyView({
       </div>
   );
   const questionScaffold = (<>
+      {!revealed && !isTest && item?.intervention && item.intervention.kind !== 'teach' &&
+        <p className="study-variant-label">{tr('dashboard:sprint.intervention.' + item.intervention.kind)}
+          {' · '}{tr('study:' + ATTRIBUTE_NAMES[item.intervention.attribute], {defaultValue:ATTRIBUTE_NAMES[item.intervention.attribute]})}
+        </p>}
+      {!revealed && !isTest && item?.intervention?.kind === 'teach' && (
+        <aside className="scaffold">
+          <BookOpen size={17} aria-hidden="true" />
+          <div>
+            <b>{tr('dashboard:sprint.intervention.teach')}</b>
+            <p>{tr('dashboard:sprint.intervention.guide.' + item.intervention.attribute)}</p>
+            {(hintLevel === undefined || hintLevel === 'light' || hintLevel === 'method' && q.solution?.length) &&
+              <button className="quiet" type="button" onClick={() =>
+                setHintLevel(!hintLevel ? 'light' : hintLevel === 'light' ? 'method' : 'step')}>
+                {tr('dashboard:sprint.intervention.' + (hintLevel ? 'nextHint' : 'hint'))}
+              </button>}
+          </div>
+        </aside>
+      )}
+      {!revealed && !isTest && !answer.trim() && !item?.intervention && !hintLevel && hintOffer === q.id &&
+        <button className="quiet" type="button" onClick={() => setHintLevel('light')}>{tr('dashboard:sprint.intervention.hint')}</button>}
       {item?.scaffold && !item.gameRecovery && !isTest && (
         <aside className="scaffold">
           <BookOpen size={17} />
@@ -1000,6 +1042,7 @@ export default function StudyView({
   const task = (
       <NaviLearningWorkspace key={q.id} question={q} answer={answer} grade={grade} focused={focusMode} protected={isTest||sprint} onFocus={setFocusMode} onHelp={()=>openNavi({type:'question',id:q.id})} onAssistance={level=>setHintLevel(old=>{const levels=['light','method','step','answer'] as const;return levels[Math.max(level-1,old?levels.indexOf(old):0)];})}>
       <article className="question-card" key={q.id}>
+        {isAutomaticVariant(q) && <span className="study-variant-label">{tr('study:variant.badge')}</span>}
         {guided && questionScaffold}
         {guided ? <GuidedQuestionPrompt prompt={q.prompt} focusTarget={sprint} /> : (
           <h2 className="question-prompt"><MathText>{q.prompt}</MathText></h2>
@@ -1195,9 +1238,7 @@ export default function StudyView({
                           <p>
                             <MathText>
                               {
-                                data.questions.find(
-                                  (x) => x.id === q.transferFrom,
-                                )?.prompt
+                                questionById.get(q.transferFrom)?.prompt
                               }
                             </MathText>
                           </p>
@@ -1292,7 +1333,7 @@ export default function StudyView({
           })}
           <div className="guided-canvas">
             <main className="guided-stage" ref={stageRef}>
-              {!done && data.questions.find(x => x.id === q.id)?.reviewStatus === 'paused' &&
+              {!done && questionById.get(q.id)?.reviewStatus === 'paused' &&
                 <p className="guided-status" role="alert">{tr('study:这道题已暂停，请保存退出后重新安排练习。')}</p>}
               {done ? completion : task}
             </main>

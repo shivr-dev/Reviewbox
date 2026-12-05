@@ -2,6 +2,7 @@ import { projectQuality } from './question-quality';
 import type { LocalRecord, StudyData } from './model';
 import {blockedPackRecord,packRemovalGuards} from './pack-removal';
 import { clearedExamRuns, simulationRunId } from './exam-run-cleanup';
+import { isAutomaticVariant } from './automatic-variants';
 
 /** Shared web/native projection, including course hydration and quality exclusions. */
 export function projectRecords(input: LocalRecord[]): StudyData {
@@ -56,7 +57,7 @@ export function projectRecords(input: LocalRecord[]): StudyData {
         }
       : j,
   );
-  return projectQuality({
+  const projected = projectQuality({
     jobs: [...hydrated,...hydrated.filter(j=>j.kind==='session'&&j.ownerDeviceId&&j.mode==='review'&&j.status==='complete'&&j.eventIds?.length).map(j=>({id:'study-completion:'+j.id,kind:'study-completion',sessionId:j.id,title:j.title,completedAt:j.completedAt,questionIds:(j.items??[]).map((i:any)=>i.question.id)}))],
     nodes: get('node'),
     questions: get('question'),
@@ -74,4 +75,11 @@ export function projectRecords(input: LocalRecord[]): StudyData {
       ...get('setting').reduce((a, b) => ({ ...a, ...b }), {}),
     },
   });
+  const practiceVariants = projected.questions.filter(isAutomaticVariant);
+  return {
+    ...projected,
+    questions: projected.questions.filter(q => !isAutomaticVariant(q)),
+    practiceVariants,
+    historicalQuestions: [...(projected.historicalQuestions ?? []), ...practiceVariants],
+  };
 }

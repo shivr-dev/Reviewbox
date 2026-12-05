@@ -7,6 +7,8 @@ import { previewInstallPack, commitPackUpdate, setMeta } from '@/lib/store';
 import type { PackChoices } from '@/lib/pack-versions';
 import { stable } from '@/lib/pack-versions';
 import { inspectPackContent } from '@/lib/import-review';
+import { analyseExamAlignment, examSourcesId, type ExamSources } from '@/lib/exam-alignment';
+import { upcomingSchoolExams } from '@/lib/exam-sprint';
 import { useReview } from './review-context';
 import PackContentReview, { RuleSummary } from './pack-content-review';
 import QuestionVisual from './question-visual';
@@ -147,10 +149,18 @@ export default function PackUpdateReview({
   }
   const changes = preview?.changes.filter((c) => c.action !== 'same') ?? [],
     questions = changes.filter((c) => c.kind === 'question'),
-    report = inspectPackContent(
-      {...candidate,knowledge:candidate.knowledge.map(n=>choices[n.id]==='keep'?(preview?.changes.find(c=>c.kind==='node'&&c.id===n.id)?.before??n):n),questions:candidate.questions.map(q=>choices[q.id]==='keep'?(preview?.changes.find(c=>c.kind==='question'&&c.id===q.id)?.before??q):q)},
-      data.nodes.map((n) => n.id),
-    );
+    reviewedPack = {...candidate,knowledge:candidate.knowledge.map(n=>choices[n.id]==='keep'?(preview?.changes.find(c=>c.kind==='node'&&c.id===n.id)?.before??n):n),questions:candidate.questions.map(q=>choices[q.id]==='keep'?(preview?.changes.find(c=>c.kind==='question'&&c.id===q.id)?.before??q):q)},
+    report = inspectPackContent(reviewedPack, data.nodes.map(n => n.id));
+  const exam = upcomingSchoolExams(data).find(entry =>
+    reviewedPack.questions.some(q => q.subject === entry.subject) &&
+    data.jobs?.some(job => job.kind === 'exam-alignment' && job.id === examSourcesId(entry.id)));
+  const sourceRecord = exam && data.jobs?.find(job => job.kind === 'exam-alignment' && job.id === examSourcesId(exam.id));
+  const sources = sourceRecord?.sources as ExamSources | undefined;
+  const alignment = exam && sources ? analyseExamAlignment({
+    ...data,
+    nodes:[...new Map([...data.nodes,...reviewedPack.knowledge].map(node => [node.id,node])).values()],
+    questions:reviewedPack.questions,
+  }, exam, sources) : undefined;
   return (
     <section
       className="pack-update-review settings-scope"
@@ -204,6 +214,13 @@ export default function PackUpdateReview({
             busy={busy}
             onPendingChange={setPending}
           />
+          {exam && !!alignment?.rows.length && <section className="check-in-subsection">
+            <h3>{tr('dashboard:sprint.alignment.title')} · {exam.title}</h3>
+            <ul className="sprint-coverage-list">{alignment.rows.map(row => <li key={row.id}>
+              <span>{row.node.title}{row.method ? ' · ' + tr('dashboard:sprint.alignment.method.'+row.method) : ''}</span>
+              <strong>{row.count || tr('dashboard:sprint.alignment.gap')}</strong>
+            </li>)}</ul>
+          </section>}
           {!preview && !error && <p role="status">{tr("library:正在核对本地版本…")}</p>}
           {preview && (
             <>

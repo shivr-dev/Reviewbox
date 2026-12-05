@@ -32,6 +32,7 @@ import { sessionForView } from '@/lib/session-view';
 import { SUBJECTS, uid, type StudyData, type QueueItem } from '@/lib/model';
 
 import { generateVerified } from '@/lib/ai-client';
+import { nextVariantTarget, weaveAutomaticVariants } from '@/lib/automatic-variants';
 import { flowDifficulty } from '@/lib/learning-intelligence';
 import { computeMastery, buildQueue, priority, initial } from '@/lib/engine';
 import {
@@ -234,6 +235,35 @@ export default function Workspace() {
   // Resolve the active account before choosing a visitor or returning-learner entry.
   // Deep links (courses, pairing, settings, ongoing work) never pass through marketing.
   const website = page === 'website' || (page === 'home' && !hasLearningWorkspace(data));
+  const sprint = page === 'sprint' && data.jobs?.find(j => j.kind === 'exam-sprint' && j.status !== 'complete');
+  const protectedStudy = page === 'exam' || page === 'assessment' ||
+    (page === 'study' && session?.mode === 'test') ||
+    (sprint && ['baseline', 'check'].includes(sprint.phases?.[sprint.phase]?.kind));
+  const variantAccount = ready && identityReady && aiReady && online && !website &&
+    !protectedStudy && data.settings.assistantAi !== false ? currentNamespace() : null;
+  const variantWorker = useRef<AbortController | null>(null);
+  useEffect(() => {
+    if (!variantAccount) return;
+    const controller = new AbortController();
+    variantWorker.current = controller;
+    return () => {
+      controller.abort();
+      variantWorker.current = null;
+    };
+  }, [variantAccount]);
+  useEffect(() => {
+    if (!variantAccount || !nextVariantTarget(data)) return;
+    const signal = variantWorker.current?.signal;
+    if (!signal) return;
+    const timer = setTimeout(() => {
+      void import('@/lib/automatic-variant-client')
+        .then(({ prepareAutomaticVariant }) => prepareAutomaticVariant(variantAccount, signal))
+        .then(saved => {
+          if (saved && !signal.aborted && currentNamespace() === variantAccount) return refresh();
+        }).catch(() => {});
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [variantAccount, data, refresh]);
   const start = useCallback(
     (
       items: QueueItem[],
@@ -249,6 +279,7 @@ export default function Workspace() {
         notify('当前没有可用题目，请选择其他范围或导入内容');
         return;
       }
+      if (mode === 'review') items = weaveAutomaticVariants(stateRef.current.data, items);
       const next = {
         id: uid(),
         items,

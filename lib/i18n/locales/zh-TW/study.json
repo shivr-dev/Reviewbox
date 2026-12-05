@@ -1,4 +1,5 @@
 {
+  "variant.badge": "變式",
   "navi.analysis.complete": "已完成分析 · 查看思考摘要",
   "navi.analysis.progress.loading-pack": "正在尋找學習包",
   "navi.analysis.progress.found-knowledge": "已找到相關知識點",
@@ -11,6 +12,8 @@
   "navi.analysis.summary.study": "依據現有學習計畫產生建議",
   "navi.analysis.summary.citations": "已核對回覆格式與引文來源",
   "navi.analysis.summary.response": "已核對回覆格式",
+  "例题分析": "例題分析",
+  "课件已就绪，请确认后继续。": "教材已就緒，請確認後繼續。",
   "math.fieldLabel": "數學答案",
   "math.placeholder": "輸入公式",
   "math.分数": "分數",

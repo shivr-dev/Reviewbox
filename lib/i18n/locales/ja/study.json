@@ -1,4 +1,5 @@
 {
+  "variant.badge": "類題",
   "navi.analysis.complete": "分析完了 · 要約を見る",
   "navi.analysis.progress.loading-pack": "学習パックを検索中",
   "navi.analysis.progress.found-knowledge": "関連する学習項目が見つかりました",
@@ -11,6 +12,8 @@
   "navi.analysis.summary.study": "既存の学習計画に基づいて提案を作成しました",
   "navi.analysis.summary.citations": "回答形式と引用元を確認しました",
   "navi.analysis.summary.response": "回答形式を確認しました",
+  "例题分析": "例題の解説",
+  "课件已就绪，请确认后继续。": "教材の準備ができました。確認して続けてください。",
   "math.fieldLabel": "数学の解答",
   "math.placeholder": "数式を入力",
   "math.分数": "分数",

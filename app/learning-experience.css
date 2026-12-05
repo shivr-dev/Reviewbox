@@ -98,6 +98,9 @@
   gap: clamp(1.25rem, 4vw, 3.5rem); align-items: start; margin-block: clamp(1.25rem, 3vw, 2rem);
 }
 .sprint-settings {display: grid; gap: 1.35rem; min-width: 0;}
+.exam-alignment :is(textarea, select) { width: 100%; }
+.exam-alignment textarea { min-block-size: 5rem; resize: vertical; }
+.exam-alignment button + button { margin-inline-start: .5rem; }
 .sprint-desk .sprint-exam-field, .sprint-fieldset legend {font-weight: 750; font-size: 1rem;}
 .sprint-fieldset {margin: 0; padding: 0; border: 0; min-width: 0;}
 .sprint-fieldset legend {margin-bottom: .6rem; padding: 0;}

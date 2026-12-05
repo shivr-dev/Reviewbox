@@ -7,6 +7,8 @@ import {ArrowLeft, ArrowRight, ChevronRight, Package, Upload} from 'lucide-react
 import {useEffect,useState} from 'react';
 import {useReview} from './review-context';
 import {SUBJECTS,type Pack} from '@/lib/model';
+import {reusable} from '@/lib/learning-intelligence';
+import {buildQueue} from '@/lib/engine';
 import {parseWorkspaceRoute} from '@/lib/workspace-route';
 import {watchRequest} from '@/lib/watch-client';
 import {downloadPack,validatePack} from '@/lib/importer';
@@ -18,7 +20,7 @@ import PackUpdateReview from './pack-update-review';
 import PublicPackLibrary from './public-pack-library';
 import WatchPackageCard from './watch-package-card';
 export default function PackWorkspace({onImport,request=watchRequest,embedded=false}:{onImport:()=>void;request?:typeof watchRequest;embedded?:boolean}) {
-  const {data,refresh,cloudUser,section,subject,navigate}=useReview();
+  const {data,refresh,cloudUser,section,subject,navigate,start}=useReview();
   const selectedSubject=SUBJECTS.find(item=>item.id===subject)?.id??'all';
   const [view,setView]=useState(section==='discover'?'discover':section==='packs-devices'?'devices':'installed'),[search,setSearch]=useState(''),[filter,setFilter]=useState<string>(selectedSubject),[sort,setSort]=useState('name'),[page,setPage]=useState(0),[candidate,setCandidate]=useState<Pack|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
   useEffect(()=>{setFilter(selectedSubject);setPage(0);},[selectedSubject]);
@@ -64,12 +66,19 @@ export default function PackWorkspace({onImport,request=watchRequest,embedded=fa
       })}>{tr('library:撤销这次更新')}</button>}
     </div>);
     const versionTitle = tr('library:版本历史（') + versions.length + '）';
+    const packQuestions = new Set(pack.questionIds ?? []);
+    const practice = data.questions.filter(q => packQuestions.has(q.id) && !q.examTask && reusable(q));
     return <NaviSourceWorkspace target={{type:'pack',id:pack.id}} subject={pack.subject}>
       <NaviButton target={{type:'pack',id:pack.id}}/><p>{pack.description}</p>
       {failures[pack.id] && <p role="alert" className="pack-error">{failures[pack.id]}{tr('library:。原版本已保留。')}</p>}
       {pack.changelog && <p className="muted">{tr('library:更新记录：')}{pack.changelog}</p>}
       <div className="button-row">
-        {publicId && <button className="primary" disabled={busy} onClick={() => void act(async () => {
+        {!!practice.length && <button className="primary" onClick={() => {
+          const queue = buildQueue({...data, questions:practice}, {practice:true, limit:12});
+          start(queue.length ? queue : practice.slice(0, 12).map(question =>
+            ({question, reason:pack.title, priority:1})), 'review', pack.title);
+        }}>{tr('library:pack.practice')}<ArrowRight size={16} /></button>}
+        {publicId && <button className={practice.length ? 'secondary' : 'primary'} disabled={busy} onClick={() => void act(async () => {
           const result = await request('pack-get',{id:publicId});
           const next = validatePack(result.pack);
           setCandidate({...next,manifest:{...next.manifest,publicId} as Pack['manifest']});
