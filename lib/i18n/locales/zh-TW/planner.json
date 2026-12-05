@@ -185,5 +185,13 @@
   "action.reason.53": "當前沒有更優先的到期任務。可以休息，也可以自主選擇學習方式。",
   "action.reason.54": "先匯入知識、字詞、題目或課件，學習計劃才有依據安排。",
   "action.label.55": "檢視下一步安排",
-  "action.label.56": "匯入學習內容"
+  "action.label.56": "匯入學習內容",
+  "report.checkpoint": "階段小結",
+  "report.activity": "{{days}} 個學習日 · {{count}} 次有效作答",
+  "report.completed": "完成 {{blocks}} 段練習 · {{count}} 次作答",
+  "report.trend": "較前七天 {{change}} 個百分點",
+  "report.exams": "{{count}} 場考試 · 按你的規則換算",
+  "report.recheck": "{{count}} 次需鞏固",
+  "report.metrics": "學習表現",
+  "report.method": "安排下次回顧"
 }

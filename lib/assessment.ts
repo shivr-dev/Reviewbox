@@ -13,6 +13,9 @@ import {
 } from './model';
 import { isPinyin, objectiveScore } from './question-tools';
 import { gradeAnswer } from './ai-client';
+import {gradeStructuredAnswer} from './structured-grading-client';
+import {scoreAdvanced,selfCheckStructured,structuredTargets} from './advanced-grading';
+import {structuredTask} from './advanced-question-validation';
 export type AssessmentSession = {
   id: string;
   items: QueueItem[];
@@ -50,11 +53,13 @@ export const assessmentEventId = (sessionId: string, q: Question) =>
   'assessment-answer:' + sessionId + ':' + q.id;
 export const assessmentNeedsManual = (session: AssessmentSession, question: Question) =>
   isPinyin(question) || !!session.sprint && question.type === 'subjective';
+type ManualAssessment = {questionId:string;outcome:'correct'|'unsure'|'wrong'} | {questionId:string;structured:Record<string,number>};
 export async function scoreAssessment(
   s: AssessmentSession,
   d: AssessmentDraft,
-  manual?: { questionId: string; outcome: 'correct' | 'unsure' | 'wrong' },
+  manual?: ManualAssessment,
   ns = currentNamespace(),
+  reviewOpen = true,
 ) {
   if (d.status === 'answering') throw new Error('请先交卷');
   if (currentNamespace() !== ns) throw new Error('账户已切换，批改已暂停');
@@ -69,24 +74,35 @@ export async function scoreAssessment(
     if (existing.has(id)) continue;
     const pinyin = isPinyin(q);
     const manualCheck = assessmentNeedsManual(s, q);
-    if (manual ? !manualCheck || manual.questionId !== q.id : manualCheck) continue;
+    if(manual?.questionId!==undefined&&manual.questionId!==q.id)continue;
+    const structuredManual=manual&&'structured' in manual?manual.structured:undefined;
+    if(manualCheck!==!!(manual&&'outcome' in manual))continue;
+    if(structuredManual&&!structuredTask(q))continue;
     try {
       const answer = d.answers[q.id] ?? '';
+      const local=scoreAdvanced(q,answer,objectiveScore);
+      if(local?.pending&&!structuredManual&&!reviewOpen)continue;
+      const structured=local&&structuredManual ? selfCheckStructured(q,local,structuredManual)
+        : local?.pending ? await gradeStructuredAnswer(q,answer) : local;
+      if(structured && (structured.pending || structured.max<=0))
+        throw new Error('分项复核暂未完成，原作答已保留。');
       const grade =
         !manualCheck && q.type === 'subjective' && answer.trim()
           ? await gradeAnswer(q, answer)
           : undefined;
       if (currentNamespace() !== ns)
         throw new Error('账户已切换，已保留批改进度');
-      const score = manualCheck
-        ? manual!.outcome === 'correct'
+      const manualOutcome=manual&&'outcome' in manual?manual.outcome:undefined;
+      const checked=manualCheck||!!structured?.criteria.some(row=>row.selfChecked);
+      const score = manualOutcome
+        ? manualOutcome === 'correct'
           ? 1
-          : manual!.outcome === 'unsure'
+          : manualOutcome === 'unsure'
             ? 0.5
             : 0
         : grade
           ? grade.score / grade.maxScore
-          : objectiveScore(q, answer);
+          : structured ? structured.earned/structured.max : objectiveScore(q, answer);
       const at = d.submittedAt!;
       const schedule = learningSchedule(snapshot, q, Date.parse(at));
       const event: AnswerEvent = {
@@ -97,9 +113,10 @@ export async function scoreAssessment(
         subject: q.subject,
         outcome: score >= 0.85 ? 'correct' : score >= 0.4 ? 'unsure' : 'wrong',
         score,
-        source: manualCheck ? 'self' : grade ? 'rubric' : 'test',
+        source: checked ? 'self' : grade||structured?.reviewModel ? 'rubric' : 'test',
         answer: pinyin ? undefined : answer,
         grade,
+        structuredGrade:structured,
         occurredAt: at,
         displayedAt: d.startedAt,
         revealedAt: at,
@@ -107,14 +124,14 @@ export async function scoreAssessment(
         expectedSeconds: q.expectedSeconds,
         difficulty: q.difficulty,
         variant: q.variant,
-        usedHint: false,
-        reason: manualCheck ? '测试后手动检查' : '专项测试',
+        usedHint: !!structuredManual,
+        reason: checked ? '测试后手动检查' : '专项测试',
         sessionId: s.id,
         localDay: localDay(new Date(at)),
         version: 1,
         learningEvidence: {
           version: 1,
-          assessment: grade ? 'rubric' : objective(q) ? 'objective' : 'self',
+          assessment: checked ? 'self' : grade||structured?.reviewModel ? 'rubric' : structured||objective(q) ? 'objective' : 'self',
           sprintAssessment: s.sprintAssessment,
           policy: schedule.policy,
           intervalFactor: schedule.factor,
@@ -125,6 +142,7 @@ export async function scoreAssessment(
           transferFrom: schedule.transferFrom,
         },
       };
+      if(structured)event.targets=structuredTargets(q,structured);
       if (grade && q.rubric) {
         const grouped = new Map<string, { points: number; max: number }>();
         for (const r of q.rubric) {

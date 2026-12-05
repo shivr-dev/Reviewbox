@@ -20,7 +20,7 @@ const num = (x: unknown, fallback = 0) =>
   typeof x === 'number' && Number.isFinite(x) && Math.abs(x) <= 10000
     ? x
     : fallback;
-export default function Diagram({ spec,stage='question' }: { spec: Spec;stage?:DiagramStage }) {
+export default function Diagram({ spec,stage='question',liveFunctions }: { spec: Spec;stage?:DiagramStage;liveFunctions?:string[] }) {
   const id = useId().replace(/:/g, '');
   if(spec.type==='semantic'){
     const parsed=semanticDiagramSchema.safeParse(spec);
@@ -32,7 +32,7 @@ export default function Diagram({ spec,stage='question' }: { spec: Spec;stage?:D
     if(safe.kind==='macromolecule')return <Suspense fallback={<DiagramLoading/>}><MacromoleculeDiagram spec={safe}/></Suspense>;
     if(safe.kind==='bioasset')return <Suspense fallback={<DiagramLoading/>}><BioAssetDiagram spec={safe}/></Suspense>;
     if(safe.kind==='biology'&&(safe.view==='food-web'||safe.view==='network'))return <Suspense fallback={<DiagramLoading/>}><BiologyNetwork spec={safe}/></Suspense>;
-    if(safe.kind==='geometry'||safe.kind==='function')return <Suspense fallback={<DiagramLoading/>}><MathDiagram spec={parsed.data as typeof safe} stage={stage}/></Suspense>;
+    if(safe.kind==='geometry'||safe.kind==='function')return <Suspense fallback={<DiagramLoading/>}><MathDiagram spec={parsed.data as typeof safe} stage={stage} liveFunctions={liveFunctions}/></Suspense>;
     if(safe.kind==='optics')return <Suspense fallback={<DiagramLoading/>}><OpticsDiagram spec={safe} stage={stage}/></Suspense>;
     if(['measurement','wave','motion','mechanics','statistics','biology'].includes(renderer.module)||safe.kind==='experiment'&&safe.setup==='inclined_cart')return <Suspense fallback={<DiagramLoading/>}><ScientificDiagram spec={safe} stage={stage}/></Suspense>;
     return <SubjectDiagram spec={safe}/>;

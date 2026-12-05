@@ -10,7 +10,7 @@ import {
 } from './ui/dialog';
 import { useReview } from './review-context';
 import { put, currentNamespace } from '@/lib/store';
-import { isPinyin } from '@/lib/question-tools';
+import { isPinyin, objectiveScore } from '@/lib/question-tools';
 import {
   newAssessment,
   scoreAssessment,
@@ -23,9 +23,24 @@ import MathText from './math-text';
 import GuidedQuestionPrompt from './guided-question-prompt';
 import GuidedFocusHeader, { type GuidedFocusHeaderRenderer } from './guided-focus-header';
 import MatchingInput from './matching-input';
+import AdvancedAnswer, { StructuredFeedback, StructuredSelfCheck } from './advanced-answer';
+import { scoreAdvanced, type StructuredCriterion } from '@/lib/advanced-grading';
+import { structuredTask } from '@/lib/advanced-question-validation';
 import QuestionVisual from './question-visual';
 import QuestionReviewButton from './question-review';
 import { RemediationLauncher } from './remediation-course';
+
+function AssessmentSelfCheck({criteria,busy,save}:{
+  criteria:StructuredCriterion[];busy:boolean;save:(values:Record<string,number>)=>void;
+}) {
+  const [values,setValues]=useState<Record<string,number>>({});
+  return <>
+    <StructuredSelfCheck criteria={criteria} values={values} disabled={busy}
+      onChange={(id,value)=>setValues(current=>({...current,[id]:value}))}/>
+    <button type="button" className="secondary" disabled={busy||criteria.some(row=>!Object.hasOwn(values,row.id))}
+      onClick={()=>save(values)}>保存本题自评</button>
+  </>;
+}
 
 function AssessmentFocus({
   title, total, position, progress, onExit, exitLabel, children, actions, busy,
@@ -153,7 +168,7 @@ export default function AssessmentRoom({
       throw new Error('保存未完成');
     }
   }
-  async function grade(manual?: Parameters<typeof scoreAssessment>[2]) {
+  async function grade(manual?: Parameters<typeof scoreAssessment>[2], reviewOpen=true) {
     if (gradeLock.current) return;
     gradeLock.current = true;
     setBusy(true);
@@ -165,6 +180,7 @@ export default function AssessmentRoom({
         ref.current,
         manual,
         ns.current,
+        reviewOpen,
       );
       ref.current = next;
       setDraft(next);
@@ -178,7 +194,7 @@ export default function AssessmentRoom({
     }
   }
   useEffect(() => {
-    if (draft.status === 'grading') void grade();
+    if (draft.status === 'grading') void grade(undefined,false);
   }, []);
   async function submit() {
     const next = {
@@ -190,7 +206,7 @@ export default function AssessmentRoom({
     setConfirm(false);
     try {
       await flush();
-      await grade();
+      await grade(undefined,false);
     } catch {}
   }
   async function exit(advance = true) {
@@ -274,6 +290,9 @@ export default function AssessmentRoom({
           );
           const answered = !session.sprint || !!draft.answers[q.id]?.trim();
           const manual = !e && answered && assessmentNeedsManual(session, q);
+          const structuredPending=!e&&answered
+            ? scoreAdvanced(q,draft.answers[q.id]??'',objectiveScore)?.criteria.filter(row=>row.review)
+            : undefined;
           const status = tr(e
             ? e.outcome === 'correct' ? 'common:答对' : e.outcome === 'unsure' ? 'common:不确定' : 'common:答错'
             : !answered ? 'study:navi.live.noAnswer' : manual ? 'common:等待手动检查' : 'common:等待评分');
@@ -284,12 +303,15 @@ export default function AssessmentRoom({
           );
           const details = (
             <>
-              {q.passage && (
+              {q.passage && structuredTask(q)?.kind!=='causal_chain' && (
                 <blockquote>
                   <MathText>{q.passage}</MathText>
                 </blockquote>
               )}
-              {!isPinyin(q) && (
+              {structuredTask(q) ? <>
+                <AdvancedAnswer question={q} value={draft.answers[q.id]??''} disabled mode="test" onChange={()=>{}}/>
+                {e?.structuredGrade&&<StructuredFeedback grade={e.structuredGrade}/>}
+              </> : !isPinyin(q) && (
                 <p>{tr("study:你的答案：")}<MathText>{draft.answers[q.id] || '未作答'}</MathText>
                 </p>
               )}
@@ -309,6 +331,8 @@ export default function AssessmentRoom({
               {!!q.solution?.length && <ol className="teaching-steps">
                 {q.solution.map((s, i) => <li key={i}><MathText>{s}</MathText></li>)}
               </ol>}
+              {!!structuredPending?.length&&<AssessmentSelfCheck key={q.id} criteria={structuredPending} busy={busy}
+                save={structured=>void grade({questionId:q.id,structured})}/>}
               {manual && (
                 <>
                   <p className="muted">{tr("study:对照自己刚才回忆或纸上写下的答案，手动判断。")}</p>
@@ -443,7 +467,7 @@ export default function AssessmentRoom({
   );
   const question = (
         <>
-          {q.passage && (
+          {q.passage && structuredTask(q)?.kind!=='causal_chain' && (
             <blockquote>
               <MathText>{q.passage}</MathText>
             </blockquote>
@@ -477,6 +501,8 @@ export default function AssessmentRoom({
                 <ArrowRight size={16} />
               </button>
             </div>
+          ) : structuredTask(q) ? (
+            <AdvancedAnswer question={q} value={answer} onChange={change} mode="test" />
           ) : q.type === 'matching' ? (
             <MatchingInput question={q} value={answer} onChange={change} />
           ) : q.options ? (
@@ -549,7 +575,7 @@ export default function AssessmentRoom({
             </div>}
             {navigation}
             {saveError}
-            <article className="assessment-focus-question" key={q.id}>{question}</article>
+            <article className="assessment-focus-question" key={q.id} data-structured-kind={structuredTask(q)?.kind}>{question}</article>
           </div>
         </div>
       </AssessmentFocus>

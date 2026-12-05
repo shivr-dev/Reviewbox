@@ -185,5 +185,13 @@
   "action.reason.53": "当前没有更优先的到期任务。可以休息，也可以自主选择学习方式。",
   "action.reason.54": "先导入知识、字词、题目或课件，学习计划才有依据安排。",
   "action.label.55": "查看下一步安排",
-  "action.label.56": "导入学习内容"
+  "action.label.56": "导入学习内容",
+  "report.checkpoint": "阶段小结",
+  "report.activity": "{{days}} 个学习日 · {{count}} 次有效作答",
+  "report.completed": "完成 {{blocks}} 段练习 · {{count}} 次作答",
+  "report.trend": "较此前七天 {{change}} 个百分点",
+  "report.exams": "{{count}} 场考试 · 按你的规则换算",
+  "report.recheck": "{{count}} 次需巩固",
+  "report.metrics": "学习表现",
+  "report.method": "安排下一次回顾"
 }

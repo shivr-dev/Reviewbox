@@ -7,8 +7,8 @@
 }
 
 /* One continuous page, with an outline around the lesson only. */
-:root[data-review-theme] .practice-surface.guided-practice,
-:root .practice-surface.guided-practice {
+:root[data-review-theme] :is(.practice-surface, .guided-course).guided-practice,
+:root :is(.practice-surface, .guided-course).guided-practice {
   position: fixed;
   inset: 0;
   z-index: 80;
@@ -39,6 +39,8 @@
   align-items: center;
   gap: clamp(5px, 1vw, 14px);
 }
+.guided-header-nav { display: flex; align-items: center; gap: 6px; }
+.guided-header-nav .guided-back { width: 40px; height: 42px; padding: 0; }
 .guided-wordmark {
   font: 800 clamp(19px, 1.8vw, 26px)/1 'LINE Seed EN', var(--font-display);
   color: var(--rb-ink);
@@ -221,7 +223,7 @@
   grid-template-columns: minmax(0, 1fr) minmax(104px, 620px) minmax(max-content, 1fr);
   padding-inline: clamp(8px, 2vw, 24px);
 }
-.sprint-focus-room .guided-header-nav { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.sprint-focus-room .guided-header-nav { min-width: 0; }
 .sprint-focus-room .guided-exit { flex: none; }
 .sprint-focus-context {
   min-width: 0;
@@ -528,7 +530,7 @@ body:has(.navi-conversation) .guided-outcome::after { display: none; }
 :root .navi-conversation .navi-input-shell .navi-send { bottom: 4px; right: 4px; border-radius: 50%; }
 :root .navi-conversation .navi-input-shell:focus-within { border-color: var(--rb-violet); box-shadow: 0 0 0 2px var(--rb-wash); }
 .navi-conversation .navi-activity-mark { display: none; }
-body:has(.guided-practice):not(:has(.sprint-focus-room:not(.sprint-immersive))) :is(.alpha-product > .alpha-rail, .alpha-product-header) {
+body:has(.guided-practice):not(:has(.sprint-focus-room:not(.sprint-immersive))) :is(.alpha-product > .alpha-rail, .alpha-product-header, .navi-launcher) {
   visibility: hidden;
 }
 .guided-progress [data-slot='progress-track'] { height: 100%; background: transparent; }

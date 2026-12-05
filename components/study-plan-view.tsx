@@ -48,6 +48,7 @@ import {
 import { POLICY_REGISTRY, policyFor } from '@/lib/policy-config';
 import { TeachingReview } from './teaching-review';
 import AutoPracticeStart from './auto-practice-start';
+import StudyReviewReport from './study-review-report';
 
 export default function StudyPlanView({ renderToday, enterPlan = true }: {
   renderToday?: (props: {planned: ReturnType<typeof studyAgenda>; onLaunch: (action: StudyAction) => void; blocked: boolean}) => ReactNode;
@@ -87,8 +88,7 @@ export default function StudyPlanView({ renderToday, enterPlan = true }: {
   }, [ready, launchIntent]);
   const now = Math.max(clock, Date.now());
   const agenda = presentAgenda(studyAgenda(data, now)),
-    action = presentAction(selected ?? agenda.primary),
-    info = agenda.insights;
+    action = presentAction(selected ?? agenda.primary);
   const dueScore = agenda.primary.kind === 'score' ? agenda.primary : undefined;
   useEffect(() => {
     if (ready)
@@ -337,8 +337,8 @@ export default function StudyPlanView({ renderToday, enterPlan = true }: {
   const dailyMinutes = agenda.plan.settings.dailyMinutes;
   const upcoming = agenda.actions.filter(candidate => candidate.id !== agenda.primary.id).slice(0, 4);
   return (
-    <main className={'study-director' + (integrated ? ' rb-today-director' : '')}>
-      {(!integrated || mode !== 'agenda') && <header className="director-header">
+    <main className={'study-director' + (integrated ? ' rb-today-director' : '') + (mode === 'report' ? ' rb-study-report-mode' : '')}>
+      {mode !== 'report' && (!integrated || mode !== 'agenda') && <header className="director-header">
         <button className="quiet" onClick={() => integrated ? void back() : navigate('home')}>
           <ArrowLeft size={17} />{tr(integrated ? 'navigation:今天' : 'planner:首页')}</button>
         <span>{tr("planner:学习计划")}</span>
@@ -657,115 +657,14 @@ export default function StudyPlanView({ renderToday, enterPlan = true }: {
               <button className="quiet" onClick={() => navigate('you')}>{tr("planner:管理考试日期与每日时间")}</button>
             </section>
           )}
-          {mode === 'report' && (
-            <section className="director-subpage director-report">
-              <span className="now-kicker">{tr("planner:学习回顾")}</span>
-              <h1>
-                {action.id.startsWith('checkpoint:')
-                  ? tr("planner:这一阶段学得怎样")
-                  : tr("planner:看看最近的变化")}
-              </h1>
-              {action.id.startsWith('checkpoint:') && (
-                <div className="director-checkpoint">
-                  <p>{tr("planner:已完成")}{agenda.checkpoint.blocks.length}{tr("planner:段练习 ·")}{' '}
-                    {agenda.checkpoint.events.length}{tr("planner:次作答")}</p>
-                  {agenda.checkpoint.weak.length ? (
-                    <>
-                      <h2>{tr("planner:接下来先巩固这些能力")}</h2>
-                      {agenda.checkpoint.weak.map((w) => (
-                        <p key={w.key}>
-                          {w.title}{tr("planner:· 最近有")}{w.count}{tr("planner:次需再巩固")}</p>
-                      ))}
-                    </>
-                  ) : (
-                    <p>{tr("planner:暂未发现集中反复出错的能力，接下来通过间隔验证检查保留情况。")}</p>
-                  )}
-                </div>
-              )}
-              <p>
-                {info.days}{tr("planner:个学习日 ·")}{info.weekCount}{tr("planner:次有效作答")}</p>
-              <div className="director-report-values">
-                <article>
-                  <span>{tr("planner:近七天作答表现")}</span>
-                  <strong>
-                    {info.accuracy === null
-                      ? tr("planner:积累中")
-                      : Math.round(info.accuracy * 100) + '%'}
-                  </strong>
-                  <small>
-                    {info.change === null
-                      ? tr("planner:记录足够后再比较趋势")
-                      : tr("common:较此前七天{{v0}} {{v1}} 个百分点",{v0:(info.change >= 0 ? '提升' : '下降'),v1:(Math.abs(info.change * 100).toFixed(0))})}
-                  </small>
-                </article>
-                <article>
-                  <span>{tr("planner:真实考试 GPA")}</span>
-                  <strong>
-                    {info.gpa.value === null
-                      ? tr("planner:待录入成绩")
-                      : info.gpa.value.toFixed(2) +
-                        ' / ' +
-                        info.gpa.config.scale}
-                  </strong>
-                  <small>
-                    {info.gpa.rows.length}{tr("planner:场考试 · 使用你的换算公式")}</small>
-                </article>
-                <article>
-                  <span>{tr("planner:每周学习 GPA")}</span>
-                  <strong>
-                    {info.weekly.value === null
-                      ? tr("planner:证据积累中")
-                      : info.weekly.value.toFixed(2) + ' / 4.00'}
-                  </strong>
-                  <small>
-                    {info.weekly.period.startDate} —{' '}
-                    {info.weekly.period.endDate}
-                  </small>
-                </article>
-              </div>
-              <h2>{tr("planner:下一步的学习方法")}</h2>
-              <p>{info.method}</p>
-              {agenda.actions.find((a) => a.kind !== 'report') && (
-                <>
-                  <h2>{tr("planner:接下来的安排")}</h2>
-                  <p>
-                    {agenda.actions.find((a) => a.kind !== 'report')!.title}
-                  </p>
-                  <p>
-                    {agenda.actions.find((a) => a.kind !== 'report')!.reason}
-                  </p>
-                </>
-              )}
-              <details>
-                <summary>{tr("planner:为什么这样建议")}</summary>
-                <p>{info.weekly.reason}</p>
-                
-                <a
-                  href={info.methodSources[0]}
-                  target="_blank"
-                  rel="noreferrer"
-                >{tr("planner:检索练习研究")}</a>{' '}
-                ·{' '}
-                <a
-                  href={info.methodSources[1]}
-                  target="_blank"
-                  rel="noreferrer"
-                >{tr("planner:个体复习排程研究")}</a>
-              </details>
-              <button
-                className="primary"
-                disabled={busy}
-                onClick={() =>
-                  void run(async () => {
-                    if (action.kind === 'report')
-                      await postponeStudyAction(action, 'seen', origin.current);
-                    await back();
-                  })
-                }
-              >{tr("planner:继续下一步")}<ArrowRight size={18} />
-              </button>
-            </section>
-          )}
+          {mode === 'report' && <StudyReviewReport
+            agenda={agenda} checkpoint={action.id.startsWith('checkpoint:')} busy={busy}
+            onBack={() => void back()} onScores={() => navigate('results')}
+            onContinue={() => void run(async () => {
+              if (action.kind === 'report') await postponeStudyAction(action, 'seen', origin.current);
+              await back();
+            })}
+          />}
           {mode === 'notes' && (
             <section className="director-subpage">
               <button className="quiet" onClick={() => void back()}>

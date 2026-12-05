@@ -5,7 +5,8 @@ import { z } from 'zod';
 import { jsonrepair } from 'jsonrepair';
 import { questionSchema, nodeSchema } from './importer';
 import { type Question, type Grade } from './model';
-import { assertQuestionFormat, QUESTION_TYPES } from './question-tools';
+import { assertQuestionFormat } from './question-tools';
+import { LEGACY_QUESTION_TYPES } from './question-registry';
 import { shuffleMatching } from './matching';
 import {
   normalizeGeneratedQuestion,
@@ -316,7 +317,7 @@ export async function generate(
     input.questionType ??
     input.transferFrom?.type ??
     (node.subject === 'ce' ? 'choice' : 'recall');
-  if (questionType && !QUESTION_TYPES.some((t) => t.id === questionType))
+  if (questionType && !LEGACY_QUESTION_TYPES.some((t) => t.id === questionType))
     throw new Error('不支持的题型');
   const grammarChoice =
     node.subject === 'ce' &&

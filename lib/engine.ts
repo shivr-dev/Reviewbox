@@ -199,11 +199,13 @@ export function computeMastery(
       ? e.targets
       : [{ skillId: e.skillId, score: e.score, weight: 1 }];
     for (const target of targets) {
-      const k = keyOf(e.nodeId, target.skillId);
+      const targetNode = target.nodeId ?? e.nodeId;
+      const k = keyOf(targetNode, target.skillId);
       map[k] = applyAnswer(
-        map[k] ?? initial(e.nodeId, target.skillId),
+        map[k] ?? initial(targetNode, target.skillId),
         {
           ...e,
+          nodeId:targetNode,
           skillId: target.skillId,
           score: target.score,
           evidenceWeight: target.weight * (e.evidenceWeight ?? 1),

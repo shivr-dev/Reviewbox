@@ -9,6 +9,8 @@
   "community.publishedEmpty": "Aún no has publicado ningún paquete.",
   "copySkillInstructions": "Copiar instrucciones",
   "skillWorkflow": "Dale las instrucciones a tu IA y pega el paquete que genere.",
+  "下载完整 Skill": "Descargar el Skill completo",
+  "下载 JSON Schema": "Descargar JSON Schema",
   "importSkillOutput": "Importar contenido generado",
   "skillManualCopy": "Selecciona las instrucciones de abajo para copiarlas manualmente.",
   "authoringTools": "Edición y maquetación",

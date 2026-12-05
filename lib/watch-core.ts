@@ -14,6 +14,7 @@ export {watchAnswerEvent,type WatchAnswer} from './watch-answer';
 import {watchAnswerEvent} from './watch-answer';
 import {watchLearningCommand,watchCoursePages} from './watch-learning';
 import {courseQuestions} from './course-model';
+import {watchSupportsQuestion} from './question-registry';
 import {watchPackageCatalog} from './watch-package';
 
 /** The native client invokes this bundled module. No duplicated Kotlin GPA or mastery algorithm. */
@@ -43,11 +44,12 @@ export function watchCore(request: {op:string;records:LocalRecord[];now?:number;
       packages:watchPackageCatalog(data),
     };
   }
-  if(request.op==='presentation')return {manualCheck:!objective(input),pinyin:isPinyin(input)};
+  if(request.op==='presentation')return watchSupportsQuestion(input)
+    ? {manualCheck:!objective(input),pinyin:isPinyin(input)} : {supported:false,manualCheck:false,pinyin:false};
   if(request.op==='command')return watchLearningCommand(data,input,input.deviceId,now);
   if(request.op==='queue') {
     const wrong=new Set(wrongQuestions(data).map(q=>q.id));
-    const eligible={...data,questions:data.questions.filter(q=>(!input.wrong||wrong.has(q.id))&&(!input.type||q.type===input.type))};
+    const eligible={...data,questions:data.questions.filter(q=>watchSupportsQuestion(q)&&(!input.wrong||wrong.has(q.id))&&(!input.type||q.type===input.type))};
     return buildQueue(eligible,{subject:input.subject==='all'?undefined:input.subject,scope:input.scope,limit:input.limit??5,now,practice:input.manual===true});
   }
   if(request.op==='session-start')return startWatchSession(data,input,input.deviceId,now);

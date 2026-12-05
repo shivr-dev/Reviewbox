@@ -2,7 +2,7 @@
 import {useScientificTargets} from './navi-diagram-control';
 import DiagramExport from './diagram-export';
 import {tr} from '@/lib/i18n';
-import {useEffect,useId,useRef,useState} from 'react';
+import {useEffect,useLayoutEffect,useId,useRef,useState} from 'react';
 import type {Board} from 'jsxgraph';
 import {semanticDiagramSchema} from '@/lib/diagram-spec';
 import {evaluateExpression} from '@/lib/diagram-expression';
@@ -10,33 +10,41 @@ import {mathBounds,printProjection,publicationLabels,regionArtwork,downloadDiagr
 import {flattenShapes,type DiagramStage} from '@/lib/shaded-regions';
 import {diagramForStage,visiblePhase} from '@/lib/diagram-registry';
 
+type MathEngine = typeof import('jsxgraph');
+let mathEngine:MathEngine|undefined;
+
 /** Only schema-validated coordinates and safe expression callbacks reach JSXGraph. */
-export default function MathDiagram({spec,stage='question'}:{spec:MathSpec;stage?:DiagramStage}){
+export default function MathDiagram({spec,stage='question',liveFunctions}:{spec:MathSpec;stage?:DiagramStage;liveFunctions?:string[]}){
  const host=useRef<HTMLDivElement>(null),uid=useId().replace(/[^a-z0-9]/gi,''),[status,setStatus]=useState<'loading'|'ready'|'error'>('loading'),[error,setError]=useState(''),[retry,setRetry]=useState(0);
+ const activeBoard=useRef<Board>(undefined);
+ const live=useRef(liveFunctions);
+ useLayoutEffect(()=>{
+  live.current=liveFunctions;
+  activeBoard.current?.update();
+ },[liveFunctions]);
  const visible=diagramForStage(spec,stage) as MathSpec;
  const ids=visible.kind==='geometry'?[...visible.points.map(p=>'point:'+p.id),...(visible.circles??[]).map(c=>'circle:'+c.id)]:visible.functions.flatMap((f,i)=>visiblePhase(f.phase,stage)?['function:'+i]:[]);
  const controls=useScientificTargets(ids),objects=useRef(new Map<string,any>());
  useEffect(()=>{for(const [id,o] of objects.current){const active=controls.scientific?.highlights.includes(id);o.setAttribute(id.startsWith('point:')?{fillColor:active?'#1263a8':'#222',size:active?3:1.25,strokeWidth:0}:{strokeColor:active?'#1263a8':'#1c1c1c',strokeWidth:active?3:id.startsWith('function:')?1.65:1.55});}},[controls.scientific,status]);
  const signature=JSON.stringify(spec);
  const figureWidth=spec.kind==='function'?Math.max(360,Math.min(600,Math.round(302*(spec.xRange[1]-spec.xRange[0])/(spec.yRange[1]-spec.yRange[0])+78))):600;
- useEffect(()=>{
+ useLayoutEffect(()=>{
   let cancelled=false,board:Board|undefined,dispose:(()=>void)|undefined;
-  setStatus('loading');setError('');
-  async function mount(){
+  function mount(JXG:MathEngine){
    const validated=semanticDiagramSchema.parse(JSON.parse(signature));
    if(validated.kind!=='geometry'&&validated.kind!=='function')throw new Error('数学图类型无效');
    const spec=diagramForStage(validated,stage) as MathSpec,bounds=mathBounds(spec),W=figureWidth,H=380,{project,scale}=printProjection(bounds,W,H),regions=regionArtwork(spec,stage,'rb'+uid,project,scale,W,H);
-   const {default:JXG}=await import('jsxgraph');
    if(cancelled||!host.current)return;
-   const container=host.current;container.replaceChildren();
+   const container=host.current;container.replaceChildren();container.hidden=false;
    // JSXGraph reads computed container dimensions in setBoundingBox. Build in a
    // fixed SVG coordinate plane, then let CSS scale that plane as a whole.
    container.style.width=W+'px';container.style.height=H+'px';
    const [cx,cy]=[(bounds[0]+bounds[2])/2,(bounds[1]+bounds[3])/2];
    const bbox:[number,number,number,number]=[cx-W/(2*scale),cy+H/(2*scale),cx+W/(2*scale),cy-H/(2*scale)];
    board=JXG.JSXGraph.initBoard(container,{renderer:'svg',boundingbox:bbox,keepaspectratio:true,axis:false,grid:false,showNavigation:false,showCopyright:false,showInfobox:false,resize:{enabled:false,throttle:100},pan:{enabled:false},zoom:{wheel:false},registerEvents:false});
+   activeBoard.current=board;
    board.resizeContainer(W,H,true,true);board.setBoundingBox(bbox,true);
-   dispose=()=>{if(board){JXG.JSXGraph.freeBoard(board);board=undefined;}container.replaceChildren();container.style.removeProperty('width');container.style.removeProperty('height');};
+   dispose=()=>{if(board){JXG.JSXGraph.freeBoard(board);activeBoard.current=undefined;board=undefined;}container.replaceChildren();container.style.removeProperty('width');container.style.removeProperty('height');};
    const common={fixed:true,highlight:false,withLabel:false,strokeColor:'#1c1c1c',strokeWidth:1.55,fillColor:'none',fillOpacity:0};
    const obstacles:XY[][]=[],labels:{x:number;y:number;text:string;italic?:boolean}[]=[];
    const label=(p:XY,text:string,italic=true)=>{const [x,y]=project(p);labels.push({x,y,text,italic});};
@@ -95,7 +103,7 @@ export default function MathDiagram({spec,stage='question'}:{spec:MathSpec;stage
      if(!visiblePhase(f.phase,stage))continue;
      const exclusive=shapes.some(s=>s.kind==='between'&&((typeof s.lower==='object'&&s.lower.function===i&&s.includeLower===false)||(typeof s.upper==='object'&&s.upper.function===i&&s.includeUpper===false)));
      const domain=f.domain??[xmin,xmax];
-     const graph=board.create('functiongraph',[(x:number)=>{const y=evaluateExpression(f.expression,x);return Number.isFinite(y)?y:NaN;},domain[0],domain[1]],{...common,strokeWidth:1.65,dash:exclusive?2:0,numberPointsHigh:1200,numberPointsLow:600,doAdvancedPlot:true});
+     const graph=board.create('functiongraph',[(x:number)=>{const y=evaluateExpression(live.current?.[i]??f.expression,x);return Number.isFinite(y)?y:NaN;},domain[0],domain[1]],{...common,strokeWidth:1.65,dash:exclusive?2:0,numberPointsHigh:1200,numberPointsLow:600,doAdvancedPlot:true});
      objects.current.set('function:'+i,graph);
      // Keep function traces inside the mathematical viewport, leaving margins for labels.
      const node=(graph as unknown as {rendNode:SVGElement}).rendNode;if(node)node.style.clipPath=`url(#rb${uid}-plot)`;
@@ -117,7 +125,13 @@ export default function MathDiagram({spec,stage='question'}:{spec:MathSpec;stage
    container.style.removeProperty('width');container.style.removeProperty('height');
    container.dataset.engine='jsxgraph';container.dataset.stage=stage;setStatus('ready');
   }
-  mount().catch(e=>{dispose?.();if(!cancelled){setError(e instanceof Error?e.message:'图形加载失败');setStatus('error');}});
+  const fail=(e:unknown)=>{dispose?.();if(!cancelled){setError(e instanceof Error?e.message:'图形加载失败');setStatus('error');}};
+  if(mathEngine){
+   try{mount(mathEngine);}catch(e){fail(e);}
+  }else{
+   setStatus('loading');
+   void import('jsxgraph').then(({default:engine})=>{mathEngine=engine;mount(engine);}).catch(fail);
+  }
   return ()=>{cancelled=true;dispose?.();};
  },[signature,stage,uid,retry,figureWidth]);
  return <figure className="diagram publication-diagram" style={{maxWidth:figureWidth}} data-diagram-kind={spec.kind} aria-busy={status==='loading'}>

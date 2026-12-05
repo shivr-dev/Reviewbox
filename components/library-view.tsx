@@ -15,6 +15,9 @@ import ImportSkillCard from './import-skill-card';
 import PackWorkspace from './pack-workspace';
 import PackUpdateReview from './pack-update-review';
 import ImportRepairReview from './import-repair-review';
+import ImportStudioReview from './import-studio-review';
+import {isPackInput,type PackInput} from '@/lib/import-audit';
+import {listImportDrafts,readImportDraft,saveImportDraft,type ImportDraft,type ImportDraftSummary} from '@/lib/import-studio-store';
 import MathAnswerComposer from './math-answer-input';
 import {supportsMathInput,type MathAnswerFormat} from '@/lib/math-input-format';
 import {repairImportJson,type JsonRepairResult} from '@/lib/import-json-repair';
@@ -62,6 +65,8 @@ import {
   installPack,
   exportBackup,
   restoreBackup,
+  currentNamespace,
+  setMeta,
 } from '@/lib/store';
 import {
   smartParse,
@@ -167,6 +172,28 @@ export default function LibraryView({
   const wrongQuestions = getWrongQuestions(data);
   const [editorAnswer,setEditorAnswer]=useState(''),[editorAnswerFormat,setEditorAnswerFormat]=useState<MathAnswerFormat>('text');
   const [repairs,setRepairs]=useState<JsonRepairResult[]>([]),[pendingStage,setPendingStage]=useState<typeof stage>(null);
+  const [activeImport,setActiveImport]=useState<ImportDraft>();
+  const [pendingImport,setPendingImport]=useState<{pack:PackInput;name:string;file?:File;rawText?:string}>();
+  const [savedImports,setSavedImports]=useState<ImportDraftSummary[]>([]);
+  const [originalUpload,setOriginalUpload]=useState<File>();
+  useEffect(()=>{
+    if(!importOpen)return;
+    let mounted=true;
+    void listImportDrafts().then(drafts=>{if(mounted)setSavedImports(drafts);}).catch(()=>{});
+    return ()=>{mounted=false;};
+  },[importOpen,activeImport?.id]);
+  async function openStudio(source:NonNullable<typeof pendingImport>){
+    const {pack,name,file,rawText}=source;
+    const draft=await saveImportDraft({id:uid(),name,original:pack,file,rawText,edits:{questions:{}},undo:[],redo:[],
+      rev:0,installed:false,updatedAt:new Date().toISOString()});
+    setActiveImport(draft);setStage(null);setPendingImport(undefined);setRepairs([]);
+  }
+  async function reviewPackInput(value:unknown,title:string, file?:File, rawText?:string,reports:JsonRepairResult[]=[]){
+    if(!isPackInput(value))throw Error('学习包需要 knowledge 和 questions 列表。普通资料可以从粘贴文字导入。');
+    const next={pack:value,name:title,file,rawText};
+    if(reports.length){setPendingImport(next);setRepairs(reports);return;}
+    await openStudio(next);
+  }
   function reviewStage(result:NonNullable<typeof stage>,reports:JsonRepairResult[]=[]){
     if(reports.length){setRepairs(reports);setPendingStage(result);setStage(null);}else{setRepairs([]);setPendingStage(null);setStage(result);}
   }
@@ -175,13 +202,19 @@ export default function LibraryView({
     if (!file) return;
     setStage(null);
     setPendingStage(null);
+    setPendingImport(undefined);
+    setActiveImport(undefined);
+    setOriginalUpload(undefined);
     setRepairs([]);
     if (embedded) { setImportOpen(true); setImportSource('file'); }
     setBusy(true);
     setName(file.name);
     try {
-      const v = await extractFile(file,{repairJson:true});
-      if (v.pack) {
+      const v = await extractFile(file,{repairJson:true,reviewPack:true});
+      if (Object.hasOwn(v,'rawPack')) {
+        await reviewPackInput(v.rawPack,file.name,file,undefined,v.repairs);
+        setText('');
+      } else if (v.pack) {
         reviewStage({
           nodes: v.pack.knowledge,
           questions: v.pack.questions,
@@ -191,6 +224,7 @@ export default function LibraryView({
       } else if (v.backup) {
         reviewStage({ nodes: [], questions: [], backup: v.backup },v.repairs);
       } else {
+        setOriginalUpload(file);
         setText(v.text ?? '');
         setSubject(guessSubject(v.text ?? ''));
         setStage(null);
@@ -223,6 +257,8 @@ export default function LibraryView({
           date: now,
           type: 'import',
         };
+        const ns=currentNamespace();
+        if(originalUpload)await setMeta('import-original:'+ns+':'+material.id,originalUpload);
         await saveRecords([
           ...stage.nodes.map((payload) => ({
             id: payload.id,
@@ -245,7 +281,7 @@ export default function LibraryView({
             updated_at: now,
             deleted: false,
           },
-        ]);
+        ],true,ns);
         notify(
           `已导入 ${stage.nodes.length} 个知识点与 ${stage.questions.length} 道题目`,
         );
@@ -387,6 +423,7 @@ export default function LibraryView({
   const questionBank = embedded && initialTab === 'questions';
   const openIntake = (source: ImportSource) => {
     setStage(null); setPendingStage(null); setRepairs([]);
+    setPendingImport(undefined);setActiveImport(undefined);setOriginalUpload(undefined);
     setImportSource(source); setImportOpen(true);
   };
   const launchImport = () => openIntake('file');
@@ -756,10 +793,15 @@ export default function LibraryView({
             onChange={e => { const selected = e.target.files?.[0]; e.target.value = ''; void file(selected); }}
       />
       <Dialog open={importOpen} onOpenChange={setImportOpen}>
-        <DialogContent className={'import-dialog' + (embedded ? ' rb-library-dialog rb-intake-dialog' : '')}>
+        <DialogContent className={'import-dialog' + (embedded ? ' rb-library-dialog rb-intake-dialog' : '')+(activeImport?' import-studio-dialog':'')}>
           <DialogTitle>{tr("library:智能导入")}</DialogTitle>
           <DialogDescription>{tr("library:粘贴内容或选择文件，确认识别结果后加入学习。")}</DialogDescription>
-          {pendingStage&&repairs.length ? <ImportRepairReview reports={repairs} onCancel={()=>{if(repairs.length===1)setText(repairs[0].original);setPendingStage(null);setRepairs([]);}} onConfirm={()=>{setStage(pendingStage);setPendingStage(null);setRepairs([]);}}/> : stage?.pack ? <PackUpdateReview pack={stage.pack} onCancel={()=>setStage(null)} onDone={()=>{setStage(null);setImportOpen(false);setText('');}}/> : stage ? (
+          {activeImport ? <ImportStudioReview key={activeImport.id} initial={activeImport}
+            onBack={()=>setActiveImport(undefined)} onSaved={setActiveImport}/>
+          : pendingImport&&repairs.length ? <ImportRepairReview reports={repairs}
+            onCancel={()=>{if(pendingImport.rawText)setText(pendingImport.rawText);setPendingImport(undefined);setRepairs([]);}}
+            onConfirm={()=>void openStudio(pendingImport).catch(e=>notify(e.message))}/>
+          : pendingStage&&repairs.length ? <ImportRepairReview reports={repairs} onCancel={()=>{if(repairs.length===1)setText(repairs[0].original);setPendingStage(null);setRepairs([]);}} onConfirm={()=>{setStage(pendingStage);setPendingStage(null);setRepairs([]);}}/> : stage?.pack ? <PackUpdateReview pack={stage.pack} onCancel={()=>setStage(null)} onDone={()=>{setStage(null);setImportOpen(false);setText('');}}/> : stage ? (
             <>
               <div className="import-result">
                 <Check size={21} />
@@ -805,6 +847,12 @@ export default function LibraryView({
             </>
           ) : (
             <div className={embedded ? 'rb-intake-layout' : undefined}>
+              {!!savedImports.length&&<section className="import-draft-list" aria-label="本机导入批次">
+                <h3>继续审核</h3>
+                {savedImports.slice(0,8).map(batch=><button key={batch.id} type="button" className="quiet" onClick={()=>{
+                  void readImportDraft(batch.id).then(draft=>{if(draft)setActiveImport(draft);}).catch(e=>notify(e.message));
+                }}><span>{batch.name}</span><ArrowRight size={16}/></button>)}
+              </section>}
               {embedded && <div className="rb-intake-mode" role="group" aria-label={tr('library:智能导入')}>
                 <button type="button" className="quiet" aria-pressed={importSource === 'file'} disabled={busy} onClick={() => setImportSource('file')}>
                   <Upload size={18} aria-hidden="true" />{tr('library:选择文件')}
@@ -871,8 +919,12 @@ export default function LibraryView({
                   setBusy(true);
                   try {
                     let input=text,reports:JsonRepairResult[]=[];
-                    if(/^\s*(?:[\[{]|```|[\w$]+\s*:)/.test(text)){
-                      const r=await repairImportJson(text);if(r.error)throw new Error(r.error);input=r.text;if(r.repaired)reports=[r];
+                    if(/^\s*(?:[\[{]|```)/.test(text)){
+                      const r=await repairImportJson(text);
+                      if(r.error)throw new Error(r.error);
+                      if(r.repaired)reports=[r];
+                      if(isPackInput(r.value)){await reviewPackInput(r.value,name,undefined,text,reports);return;}
+                      input=r.text;
                     }
                     const result = parseImportText(input, subject);
                     if (!result.nodes.length)

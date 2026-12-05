@@ -185,5 +185,13 @@
   "action.reason.53": "현재 더 우선해야 할 기한 도래 과제가 없어요. 쉬거나 원하는 학습 방법을 선택할 수 있어요.",
   "action.reason.54": "학습 요소, 단어, 문제 또는 강의 자료를 먼저 가져와야 학습 계획을 세울 수 있어요.",
   "action.label.55": "다음 일정 보기",
-  "action.label.56": "학습 내용 가져오기"
+  "action.label.56": "학습 내용 가져오기",
+  "report.checkpoint": "학습 요약",
+  "report.activity": "학습 {{days}}일 · 유효 응답 {{count}}회",
+  "report.completed": "연습 {{blocks}}회 · 응답 {{count}}회",
+  "report.trend": "이전 7일 대비 {{change}}%p",
+  "report.exams": "시험 {{count}}회 · 내 환산 기준",
+  "report.recheck": "복습할 응답 {{count}}회",
+  "report.metrics": "학습 성과",
+  "report.method": "다음 복습 계획"
 }

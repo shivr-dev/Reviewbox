@@ -135,6 +135,7 @@ export type RubricItem = {
   carryForward?: boolean;
 };
 export type Question = {
+  advanced?: import('./question-registry').AdvancedTask;
   answerFormat?: 'text'|'latex'|'mixed';
   metadataConfidence?: {
     difficulty?: number;
@@ -171,6 +172,7 @@ export type Question = {
   transferFrom?: string;
   referenceProvenance?: {kind:'generated-variant';generatedAt:string;model:string;trainingGoal:string;changes:string;sources:{id:string;source:'k12'|'eduqs'|'cjeval';url:string;revision:string;sourceId:string;license:string;rights:string}[]};
   collectionId?: string;
+  dependencyGroup?: string;
   collectionTitle?: string;
   passage?: string;
   rubric?: RubricItem[];
@@ -208,6 +210,7 @@ export type Grade = {
   model: string;
 };
 export type AnswerEvent = {
+  structuredGrade?: import('./advanced-grading').StructuredGrade;
   matchingSnapshot?:{matching:NonNullable<Question['matching']>;reference:string;questionVersion:string};
   answerFormat?: 'text'|'latex'|'mixed';
   hintLevel?: 'light' | 'method' | 'step' | 'answer';
@@ -270,7 +273,7 @@ export type AnswerEvent = {
   sessionId: string;
   localDay: string;
   version: 1;
-  targets?: { skillId: string; score: number; weight: number }[];
+  targets?: { nodeId?: string; skillId: string; score: number; weight: number }[];
   evidenceWeight?: number;
   predictedConfidence?: 'sure' | 'unsure' | 'guess';
 };

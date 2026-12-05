@@ -108,6 +108,10 @@ body:has(.guided-teaching):has(.navi-conversation) .navi-selection-entry { visib
 }
 .teaching-answer { background: var(--rb-green-wash); border-color: transparent; }
 .teaching-answer h2 { color: var(--rb-green); }
+.teaching-proof-attempt { gap:.6rem; font-size:.95rem; }
+.teaching-proof-attempt p { margin:0 0 .2rem; min-inline-size:0; }
+.teaching-proof-attempt p:last-child { margin-bottom:0; }
+.teaching-proof-attempt li > div { min-inline-size:0; }
 .teaching-comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .guided-teaching .teaching-footer { padding-inline: 16px; }
 body:not(:has(.navi-conversation)) .guided-teaching .guided-actions { grid-column: 2; }

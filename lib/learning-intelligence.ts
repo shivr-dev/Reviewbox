@@ -8,6 +8,7 @@ import {
 } from './model';
 import { isPinyin } from './question-tools';
 import { answerEvidenceWeight } from './learning-evidence';
+import { deterministicallyGradable } from './advanced-grading';
 
 const DAY = 86400000;
 const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v));
@@ -102,7 +103,7 @@ export function memoryFamily(q: Question, n?: Node): MemoryFamily {
     : 'reasoning';
 }
 export function objective(q: Question) {
-  return !isPinyin(q) && ['choice', 'blank', 'matching'].includes(q.type);
+  return deterministicallyGradable(q) || !isPinyin(q) && ['choice', 'blank', 'matching'].includes(q.type);
 }
 export function reusable(q: Question, now = Date.now()) {
   return (

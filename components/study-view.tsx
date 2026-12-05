@@ -11,6 +11,10 @@ import MathAnswerComposer from './math-answer-input';
 import {supportsMathInput,type MathAnswerFormat} from '@/lib/math-input-format';
 import {verifyMathAnswer,type MathVerification} from '@/lib/math-verification';
 import { objectiveScore, isPinyin } from '@/lib/question-tools';
+import AdvancedAnswer, {StructuredFeedback,StructuredSelfCheck} from './advanced-answer';
+import {scoreAdvanced,selfCheckStructured,structuredTargets,type StructuredGrade} from '@/lib/advanced-grading';
+import {hasPartResponse,multipartProgress,structuredTask} from '@/lib/advanced-question-validation';
+import {gradeStructuredAnswer} from '@/lib/structured-grading-client';
 import { questionTopicTitle } from '@/lib/pinyin-collections';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -82,6 +86,9 @@ export default function StudyView({
   ].map(q => [q.id, q])), [data.historicalQuestions, data.questions, data.practiceVariants]);
   const [processHint, setProcessHint] = useState(false);
   const [hintLevel, setHintLevel] = useState<AnswerEvent['hintLevel']>();
+  const [structuredReview,setStructuredReview] = useState<StructuredGrade>();
+  const [selfChecks,setSelfChecks]=useState<Record<string,number>>({});
+  const [manualCheck,setManualCheck]=useState(false);
   const activeTimer = useRef(createLearningTimer(performance.now()));
   const [index, setIndex] = useState(0),
     [focusMode, setFocusMode] = useState(!sprint),
@@ -135,6 +142,9 @@ export default function StudyView({
   const q = item?.question;
   const node = data.nodes.find((n) => n.id === q?.nodeId);
   const reset = () => {
+    setSelfChecks({});
+    setManualCheck(false);
+    setStructuredReview(undefined);
     mathToken.current++;setMathCheck(null);setMathChecking(false);
     setProcessHint(false);
     setHintLevel(undefined);
@@ -192,6 +202,9 @@ export default function StudyView({
         setRevealed(true);
         setAnswerPanelOpen(true);
       }
+      if(draft.structuredGrade?.questionVersion===q?.version){
+        setStructuredReview(draft.structuredGrade);setRevealed(true);setAnswerPanelOpen(true);
+      }
     }
   }, [index,q?.id,session?.id]);
   const draftWrite=useRef<{timer:ReturnType<typeof setTimeout>;save:()=>void}|null>(null);
@@ -205,6 +218,12 @@ export default function StudyView({
     draftWrite.current={save,timer:setTimeout(()=>{save();draftWrite.current=null;},350)};
   }
   const mathematicalBlank=q?.type==='blank'&&['math','physics'].includes(q.subject);
+  const advancedTask=q&&structuredTask(q);
+  const advanced=!!advancedTask;
+  const subquestions=advancedTask?.kind==='multipart'?multipartProgress(advancedTask,answer):undefined;
+  const checkedSubquestion=!!subquestions?.response?.checkedParts.length;
+  const structuredResult=useMemo(()=>q&&advanced&&(manualCheck||hasPartResponse(q,answer))?
+    structuredReview??scoreAdvanced(q,answer,objectiveScore):undefined,[q,advanced,answer,structuredReview,manualCheck]);
   const guided = (sprint || focusMode) && session?.mode === 'review';
   const [hintOffer, setHintOffer] = useState('');
   useEffect(() => {
@@ -222,6 +241,7 @@ export default function StudyView({
     else stageRef.current?.querySelector<HTMLElement>('[data-assessment-heading]')?.focus({ preventScroll: true });
   }, [done, guided, index, sprint]);
   const checked = !guided || !q || !revealed || !answer.trim() ? null
+    : advanced ? structuredResult&&!structuredResult.pending&&structuredResult.max>0 ? structuredResult.earned/structuredResult.max : null
     : grade && grade.maxScore > 0 ? grade.score / grade.maxScore
     : mathematicalBlank ? mathCheck?.status === 'equivalent' ? 1 : mathCheck?.status === 'not-equivalent' ? 0 : null
     : q.type !== 'subjective' && q.type !== 'recall' ? objectiveScore(q, answer) : null;
@@ -280,6 +300,7 @@ export default function StudyView({
     outcome: 'correct' | 'unsure' | 'wrong',
     g?: Grade,
     autoScore?: number,
+    structuredGrade=structuredResult,
   ) {
     if (
       !q ||
@@ -291,6 +312,11 @@ export default function StudyView({
     lock.current = true;
     setBusy(true);
     try {
+      if(advanced){
+        if(!structuredGrade?.max||structuredGrade.pending)throw new Error('请完成分项评分后再继续。作答草稿已保留。');
+        autoScore=structuredGrade.earned/structuredGrade.max;
+        outcome=autoScore>=.85?'correct':autoScore>=.4?'unsure':'wrong';
+      }
       const t = timing.current;
       if (!t.revealed) {
         if (t.visible) t.active += performance.now() - t.start;
@@ -320,6 +346,7 @@ export default function StudyView({
         }
       }
       const schedule = learningSchedule(data, q);
+      const usedSelfCheck=!!structuredGrade?.criteria.some(row=>row.selfChecked);
       const e: AnswerEvent = {
         id: 'answer:' + session.id + ':' + (sprint ? q.id : index),
         questionId: q.id,
@@ -333,6 +360,7 @@ export default function StudyView({
             (outcome === 'correct' ? 1 : outcome === 'unsure' ? 0.5 : 0)),
         source: g ? 'rubric' : session.mode === 'test' ? 'test' : 'self',
         grade: g,
+        structuredGrade,
         answer: answer || undefined,
         matchingSnapshot:q.type==='matching'?{matching:q.matching!,reference:q.answer,questionVersion:q.version}:undefined,
         answerFormat,
@@ -344,12 +372,12 @@ export default function StudyView({
         idleMs: t.idle,
         hintLevel:
           hintLevel ??
-          (item?.scaffold || item?.intervention?.kind === 'teach' ? 'method' : processHint ? 'step' : undefined),
+          (checkedSubquestion || usedSelfCheck ? 'answer' : item?.scaffold || item?.intervention?.kind === 'teach' ? 'method' : processHint ? 'step' : undefined),
         expectedSeconds: q.expectedSeconds,
         difficulty: q.difficulty,
         variant: q.variant,
         usedHint:
-          !!hintLevel ||
+          !!hintLevel || checkedSubquestion || usedSelfCheck ||
           !!item?.scaffold ||
           item?.intervention?.kind === 'teach' ||
           processHint ||
@@ -367,9 +395,9 @@ export default function StudyView({
         predictedConfidence: confidence,
         learningEvidence: {
           version: 1,
-          assessment: g
+          assessment: usedSelfCheck ? 'self' : g || structuredGrade?.reviewModel
             ? 'rubric'
-            : objective(q) && answer.trim()
+            : (objective(q)||structuredGrade) && answer.trim()
               ? 'objective'
               : 'self',
           verificationOf: item?.verificationOf,
@@ -386,6 +414,7 @@ export default function StudyView({
           predictedSuccess: item?.predictedSuccess,
         },
       };
+      if(structuredGrade)e.targets=structuredTargets(q,structuredGrade);
       if (e.score < 0.85) e.errorCause = errorCauseEstimate(e, data.events);
       const signals = guessingSignals(q, e, data.events);
       if (signals.length) {
@@ -567,6 +596,20 @@ export default function StudyView({
       setBusy(false);
     }
   }
+  async function reviewStructured(){
+    if(!q||!advanced||busy||!structuredResult?.pending)return;
+    const ns=originNamespace.current;
+    const draftId='draft:'+session!.id+':'+q.id;
+    setBusy(true);
+    try {
+      await put('job',{id:draftId,status:'grading',questionId:q.id,answer,answerFormat},draftId,false,ns);
+      const result=await gradeStructuredAnswer(q,answer);
+      if(!result||currentNamespace()!==ns)return;
+      await put('job',{id:draftId,status:'graded',questionId:q.id,answer,answerFormat,structuredGrade:result},draftId,false,ns);
+      setStructuredReview(result);
+    }catch(e){notify(e instanceof Error?e.message:'复核暂未完成，草稿已保留。');}
+    finally{setBusy(false);}
+  }
   useEffect(() => {
     if (!answerPanelOpen) return;
     const close = answerCloseRef.current;
@@ -585,7 +628,7 @@ export default function StudyView({
     return () => window.removeEventListener('keydown', closeOnEscape);
   }, [answerPanelOpen]);
   useEffect(() => {
-    if (!q || done) return;
+    if (!q || done || advanced) return;
     const keys = (e: KeyboardEvent) => {
       const target = e.target instanceof HTMLElement ? e.target : null;
       if (
@@ -936,7 +979,17 @@ export default function StudyView({
       )}
   </>);
   const practiceActions = (<>
-        {!revealed && !isTest && q.type !== 'subjective' && (
+        {!revealed && !isTest && advanced && (
+          <div className="reveal-area structured-review-actions">
+            <button className="primary" disabled={!structuredResult||busy||subquestions?.complete===false} onClick={()=>{
+              setManualCheck(false);reveal();
+            }}>核对作答<ArrowRight size={16}/></button>
+            <button type="button" className="quiet" disabled={busy} onClick={()=>{setManualCheck(true);reveal();}}>
+              <Eye size={16}/>对照答案自评
+            </button>
+          </div>
+        )}
+        {!advanced && !revealed && !isTest && q.type !== 'subjective' && (
           <div className="reveal-area">
             <button className="primary" onClick={reveal} aria-keyshortcuts="Space">
               <Eye size={17} />{tr("study:显示答案")}</button>
@@ -965,6 +1018,16 @@ export default function StudyView({
           </div>
         )}
   </>);
+  const openCriteria=structuredResult?.criteria.filter(row=>manualCheck||row.review)??[];
+  const saveStructured = advanced && structuredResult && (
+    <div className="reveal-area structured-review-actions">
+      {openCriteria.length>0 ? <>
+        {aiReady&&!manualCheck&&<button type="button" className="quiet" disabled={busy} onClick={()=>void reviewStructured()}>{busy?'复核中…':'请 Navi 复核'}</button>}
+        <button type="button" className="primary" disabled={busy||openCriteria.some(row=>!Object.hasOwn(selfChecks,row.id))}
+          onClick={()=>void record('correct',undefined,undefined,selfCheckStructured(q,structuredResult,selfChecks,manualCheck))}>保存自评并继续<ArrowRight size={16}/></button>
+      </>:<button type="button" className="primary" disabled={busy} onClick={()=>void record('correct')}>继续<ArrowRight size={16}/></button>}
+    </div>
+  );
   const reopenAnswer = (<>
         {revealed && !answerPanelOpen && !isTest && (
           <div className="reveal-area">
@@ -1039,20 +1102,43 @@ export default function StudyView({
       ))}
     </div>
   );
+  const referenceHeading=<h3><MathText>{q.type==='matching'?tr('study:配对结果'):q.answer}</MathText></h3>;
+  const referenceExplanation=explanation&&!naviFeedback&&<p className="answer-explanation"><MathText>{explanation}</MathText></p>;
+  const referenceSteps=!!q.solution?.length&&(
+    <div className="solution-disclosure" data-open={solution||undefined}>
+      <button type="button" className="quiet solution-toggle" aria-expanded={solution} aria-controls={solutionId}
+        onClick={()=>setSolution(open=>!open)}>
+        <BookOpen size={17} aria-hidden="true"/>{tr('study:查看解题过程')}
+        <ChevronDown size={16} className="solution-chevron" aria-hidden="true"/>
+      </button>
+      <div id={solutionId} className="solution-panel" inert={!solution}>
+        <div className="solution-panel-inner">
+          <ol className="solution-steps" role="list">
+            {q.solution.map((step,i)=><li key={i}>
+              <span className="solution-step-number" aria-hidden="true">{i+1}</span>
+              <div className="solution-step-body"><MathText>{step}</MathText></div>
+            </li>)}
+          </ol>
+        </div>
+      </div>
+    </div>
+  );
   const task = (
       <NaviLearningWorkspace key={q.id} question={q} answer={answer} grade={grade} focused={focusMode} protected={isTest||sprint} onFocus={setFocusMode} onHelp={()=>openNavi({type:'question',id:q.id})} onAssistance={level=>setHintLevel(old=>{const levels=['light','method','step','answer'] as const;return levels[Math.max(level-1,old?levels.indexOf(old):0)];})}>
-      <article className="question-card" key={q.id}>
+      <article className="question-card" key={q.id} data-structured-kind={advancedTask?.kind}>
         {isAutomaticVariant(q) && <span className="study-variant-label">{tr('study:variant.badge')}</span>}
         {guided && questionScaffold}
         {guided ? <GuidedQuestionPrompt prompt={q.prompt} focusTarget={sprint} /> : (
           <h2 className="question-prompt"><MathText>{q.prompt}</MathText></h2>
         )}
-        {q.passage && !q.prompt.includes(q.passage) && (
+        {q.passage && advancedTask?.kind!=='causal_chain' && !q.prompt.includes(q.passage) && (
           <blockquote>
             <MathText>{q.passage}</MathText>
           </blockquote>
         )}
           <QuestionVisual question={q} stage={!isTest&&revealed?'solution':!isTest&&hintLevel?'hint':'question'}/>
+        {advanced&&<AdvancedAnswer question={q} value={answer} mode={isTest?'test':'practice'} disabled={revealed||busy}
+          onChange={value=>changeAnswer(value,'text')}/>}
         <div className="question-options">
           {q.options?.map((option) => (
             <button
@@ -1077,7 +1163,7 @@ export default function StudyView({
             disabled={revealed}
           />
         )}
-        {(q.type === 'subjective' ||
+        {!advanced && (q.type === 'subjective' ||
           q.type === 'blank' ||
           (isTest && !q.options && q.type !== 'matching')) &&
           !grade && (
@@ -1155,7 +1241,18 @@ export default function StudyView({
                     } as React.CSSProperties
                   }
                 >
-                  {grade ? (
+                  {advanced&&structuredResult?<>
+                    {!guided&&<p className="answer-label">{tr('study:参考答案')}</p>}
+                    {referenceHeading}
+                    {referenceExplanation}
+                    {referenceSteps}
+                    <div className="structured-answer-checks">
+                      {!manualCheck&&<StructuredFeedback grade={structuredResult} hidePending={openCriteria.length>0}/>}
+                      {openCriteria.length>0&&<StructuredSelfCheck criteria={openCriteria} values={selfChecks} disabled={busy}
+                        onChange={(id,value)=>setSelfChecks(current=>({...current,[id]:value}))}/>}
+                    </div>
+                    {!guided&&saveStructured}
+                  </>:grade ? (
                     <>
                       <div className="grade-heading">
                         <div>
@@ -1197,11 +1294,7 @@ export default function StudyView({
                     <>
                       {!guided && <p className="answer-label">{tr("study:参考答案")}</p>}
                       {!guided && <QuestionReviewButton question={q} />}
-                      <h3>
-                        <MathText>
-                          {q.type === 'matching' ? tr("study:配对结果") : q.answer}
-                        </MathText>
-                      </h3>
+                      {referenceHeading}
                       {q.type === 'matching' &&
                         q.matching?.left.map((l) => (
                           <p key={l.id}>
@@ -1214,11 +1307,7 @@ export default function StudyView({
                             </MathText>
                           </p>
                         ))}
-                      {explanation && !naviFeedback && (
-                        <p className="answer-explanation">
-                          <MathText>{explanation}</MathText>
-                        </p>
-                      )}
+                      {referenceExplanation}
                       {!guided && answer && q.type!=='subjective' && !mathematicalBlank && (
                         <p className="answer-check" data-outcome={objectiveScore(q, answer) === 1 ? 'correct' : 'review'}>{tr("study:本次作答：")}{objectiveScore(q, answer) === 1
                             ? tr("study:正确")
@@ -1245,33 +1334,7 @@ export default function StudyView({
                           <p className="muted">{tr("study:同一种能力，换了情境。比较两题共同的方法。")}</p>
                         </details>
                       )}
-                      {q.solution && q.solution.length > 0 && (
-                        <div className="solution-disclosure" data-open={solution || undefined}>
-                          <button
-                            type="button"
-                            className="quiet solution-toggle"
-                            aria-expanded={solution}
-                            aria-controls={solutionId}
-                            onClick={() => setSolution(open => !open)}
-                          >
-                            <BookOpen size={17} aria-hidden="true" />
-                            {tr('study:查看解题过程')}
-                            <ChevronDown size={16} className="solution-chevron" aria-hidden="true" />
-                          </button>
-                          <div id={solutionId} className="solution-panel" inert={!solution}>
-                            <div className="solution-panel-inner">
-                              <ol className="solution-steps" role="list">
-                                {q.solution.map((step, i) => (
-                                  <li key={i}>
-                                    <span className="solution-step-number" aria-hidden="true">{i + 1}</span>
-                                    <div className="solution-step-body"><MathText>{step}</MathText></div>
-                                  </li>
-                                ))}
-                              </ol>
-                            </div>
-                          </div>
-                        </div>
-                      )}
+                      {referenceSteps}
                       {!guided && ratingActions}
                     </>
                   )}
@@ -1349,7 +1412,7 @@ export default function StudyView({
                   motion={done ? 'idle' : feedback === 'correct' ? 'success' : feedback === 'review' ? 'error' : 'idle'} />
               </div>}
               <div className="guided-actions" data-action={!done && answerPanelOpen && !grade ? 'rating' : undefined}>
-                {done ? summaryAction : answerPanelOpen ? (grade ? saveGrade : ratingActions) : revealed ? reopenAnswer : practiceActions}
+                {done ? summaryAction : answerPanelOpen ? (advanced ? saveStructured : grade ? saveGrade : ratingActions) : revealed ? reopenAnswer : practiceActions}
               </div>
             </footer>
           </div>

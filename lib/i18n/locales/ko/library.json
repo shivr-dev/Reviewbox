@@ -9,6 +9,8 @@
   "community.publishedEmpty": "아직 게시한 학습 팩이 없습니다.",
   "copySkillInstructions": "출제 지시 복사",
   "skillWorkflow": "AI에 출제 지시를 전달한 뒤 생성된 학습 팩을 붙여넣으세요.",
+  "下载完整 Skill": "전체 Skill 다운로드",
+  "下载 JSON Schema": "JSON Schema 다운로드",
   "importSkillOutput": "생성된 콘텐츠 가져오기",
   "skillManualCopy": "아래 지시를 선택해 직접 복사할 수 있습니다.",
   "authoringTools": "제작 및 편집",

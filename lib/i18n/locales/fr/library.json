@@ -9,6 +9,8 @@
   "community.publishedEmpty": "Vous n’avez encore publié aucun dossier.",
   "copySkillInstructions": "Copier les consignes",
   "skillWorkflow": "Donnez les consignes à votre IA, puis collez le pack qu’elle génère.",
+  "下载完整 Skill": "Télécharger le Skill complet",
+  "下载 JSON Schema": "Télécharger le schéma JSON",
   "importSkillOutput": "Importer le contenu généré",
   "skillManualCopy": "Sélectionnez les consignes ci-dessous pour les copier manuellement.",
   "authoringTools": "Création et mise en page",

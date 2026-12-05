@@ -115,7 +115,10 @@ export function resolveNaviContext(
     base.title = text(q.prompt, 120);
     base.source_version = naviContentVersion(q);
     base.related_question_ids = [q.id];
-    base.knowledge_refs = [q.nodeId];
+    base.knowledge_refs = [...new Set([q.nodeId,...(q.advanced?.kind==='multipart'?
+      q.advanced.parts.map(part=>part.question.nodeId):[])])];
+    const structured = q.advanced && data.events.filter(e=>e.questionId===q.id&&!e.voidedBy&&
+      e.structuredGrade?.questionVersion===q.version).sort((a,b)=>b.occurredAt.localeCompare(a.occurredAt))[0]?.structuredGrade;
     const pack = data.packs.find((p) => p.questionIds?.includes(q.id));
     if (pack)
       base.source_location = {
@@ -126,6 +129,9 @@ export function resolveNaviContext(
       id: q.id,
       prompt: q.prompt,
       type: q.type,
+      structuredEvidence:structured?.criteria.filter(c=>c.earned<c.max).slice(0,15).map(c=>({
+        id:c.id,part:c.partId,label:c.label,earned:c.earned,max:c.max,detail:c.detail,
+      })),
       options: q.options,
       matching: q.matching,
       answer: q.answer,

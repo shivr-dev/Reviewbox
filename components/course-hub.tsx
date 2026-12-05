@@ -19,6 +19,7 @@ import { currentNamespace } from '@/lib/store';
 import { type Course } from '@/lib/course-model';
 import { type Subject } from '@/lib/model';
 import { courseErrorMessage } from '@/lib/course-errors';
+import { Progress } from '@/components/ui/progress';
 export default function CourseHub({ subject, embedded = false }: { subject: Subject; embedded?: boolean }) {
   const { data, navigate, refresh, notify, aiReady } = useReview();
   const [editing, setEditing] = useState(false),
@@ -63,7 +64,9 @@ export default function CourseHub({ subject, embedded = false }: { subject: Subj
   const featuredSection = featured?.sections[featured.current];
   const canOpen = (course:Course) => course.sections.some(section => !!section.content);
   const courseAction = (course:Course) => course.status !== 'ready' ? tr('common:查看进度')
-    : course.sections.every(section => section.completedAt) ? tr('common:回顾课程') : tr('common:继续学习');
+    : course.sections.every(section => section.completedAt) ? tr('common:回顾课程')
+    : course.sections.some(section => section.completedAt || section.passed.length) || course.current > 0
+      ? tr('common:继续学习') : tr('planner:action.label.39');
   function closeCamera() {
     cameraStream.current?.getTracks().forEach((track) => track.stop());
     cameraStream.current = null;
@@ -254,23 +257,22 @@ export default function CourseHub({ subject, embedded = false }: { subject: Subj
         <h2>{tr('common:建立课程')}</h2>
         <button className="quiet" disabled={!!working} onClick={() => setEditing(false)}>{tr('common:返回')}</button>
       </header> : <section className="rb-course-feature">
-        <div>
-          <p className="rb-course-feature-label"><BookOpen size={17} aria-hidden="true" />{tr('library:课程')}</p>
-          <h2>{featured?.title ?? tr('library:courseEmpty')}</h2>
-          {featuredSection && <p>{featuredSection.title}</p>}
-          <div className="rb-course-feature-actions">
-            {featured && <button className="primary" disabled={!!working} onClick={() => canOpen(featured)
-              ? navigate('course', featured.id) : void prepare(featured)}>{courseAction(featured)}<ArrowRight size={17}/></button>}
-            <button className={featured ? 'secondary' : 'primary'} onClick={() => setEditing(true)}>
-              <Plus size={16}/>{tr('common:建立课程')}
-            </button>
-          </div>
-        </div>
-        {featured && <div className="rb-course-feature-progress">
-          <strong>{featuredComplete}<span> / {featured.sections.length}</span></strong>
-          <span>{tr('common:已完成')}</span>
-          <progress value={featuredComplete} max={Math.max(1,featured.sections.length)} aria-label={tr('common:查看进度')}/>
+        {featured && <div className="guided-progress rb-course-feature-progress">
+          <Progress value={100 * featuredComplete / Math.max(1, featured.sections.length)}
+            aria-label={tr('study:节已完成')} />
+          <span>{featuredComplete} / {featured.sections.length}</span>
         </div>}
+        <div className="rb-course-feature-body">
+          <h2>{featured?.title ?? tr('library:courseEmpty')}</h2>
+          {featuredSection && featuredSection.title !== featured?.title && <p>{featuredSection.title}</p>}
+        </div>
+        <div className="guided-actions rb-course-feature-actions">
+          {featured && <button className="primary" disabled={!!working} onClick={() => canOpen(featured)
+            ? navigate('course', featured.id) : void prepare(featured)}>{courseAction(featured)}<ArrowRight size={17}/></button>}
+          <button className={featured ? 'quiet' : 'primary'} onClick={() => setEditing(true)}>
+            <Plus size={16}/>{tr('common:建立课程')}
+          </button>
+        </div>
       </section>)}
       {error && (
         <div className="course-error" role="alert">

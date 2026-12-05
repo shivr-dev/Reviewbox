@@ -9,6 +9,8 @@
   "community.publishedEmpty": "尚未發佈學習包。",
   "copySkillInstructions": "複製出題說明",
   "skillWorkflow": "複製出題說明給 AI，再貼上它產生的學習包。",
+  "下载完整 Skill": "下載完整 Skill",
+  "下载 JSON Schema": "下載 JSON Schema",
   "importSkillOutput": "匯入產生的內容",
   "skillManualCopy": "可在下方選取出題說明並手動複製。",
   "authoringTools": "製作與排版",

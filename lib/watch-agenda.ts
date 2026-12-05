@@ -1,6 +1,7 @@
 import {studyAgenda,type StudyAction} from './study-orchestrator';
 import {objective} from './learning-intelligence';
 import type {StudyData} from './model';
+import { watchSupportsQuestion } from './question-registry';
 
 /** Project the shared Director onto native tests; preserve ordering and original exam evidence. */
 export function watchAgenda(data:StudyData,now=Date.now(),deviceId?:string) {
@@ -12,13 +13,13 @@ export function watchAgenda(data:StudyData,now=Date.now(),deviceId?:string) {
       if(job?.kind==='session'&&deviceId&&job.ownerDeviceId===deviceId)actions.push(source);
       else unavailable.push(source);
     } else if(['practice','verify'].includes(source.kind)) {
-      const items=(source.items??[]).filter(i=>objective(i.question));
+      const items=(source.items??[]).filter(i=>watchSupportsQuestion(i.question)&&objective(i.question));
       if(items.length)actions.push({...source,id:'watch-test:'+source.id,kind:'test',
         title:source.kind==='verify'?'间隔验证测试':'本次巩固测试',label:'开始测试',items});
       else unavailable.push(source);
     } else if(['initial','test','pressure'].includes(source.kind)) {
       // Never silently cut questions from an assessment requiring a complete scope.
-      if(source.items?.length&&source.items.every(i=>objective(i.question)))actions.push(source);
+      if(source.items?.length&&source.items.every(i=>watchSupportsQuestion(i.question)&&objective(i.question)))actions.push(source);
       else unavailable.push(source);
     } else if(['simulation','import-exam'].includes(source.kind))unavailable.push(source);
     else actions.push(source);

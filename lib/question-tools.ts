@@ -1,18 +1,14 @@
 import type { Question, StudyData } from './model';
 import { mapScore } from './map-model';
 import {matchingAnswer} from './matching';
-export const QUESTION_TYPES = [
-  { id: 'recall', label: '回忆卡' },
-  { id: 'choice', label: '选择题' },
-  { id: 'blank', label: '填空题' },
-  { id: 'matching', label: '连线题' },
-  { id: 'pinyin', label: '看拼音写汉字' },
-  { id: 'subjective', label: '主观表达' },
-];
+import { ADVANCED_QUESTION_TYPES, LEGACY_QUESTION_TYPES, advancedDefinition } from './question-registry';
+import { inspectAdvancedContent, structuredTask } from './advanced-question-validation';
+import { scoreAdvanced } from './advanced-grading';
+export const QUESTION_TYPES = [...LEGACY_QUESTION_TYPES, ...ADVANCED_QUESTION_TYPES];
 export const isPinyin = (q: Question) =>
-  q.type === 'pinyin' ||
+  !q.advanced && (q.type === 'pinyin' ||
   q.variant === 'pinyin-to-hanzi' ||
-  /根据拼音|看拼音/.test(q.prompt);
+  /根据拼音|看拼音/.test(q.prompt));
 export function wrongQuestions(data: StudyData) {
   const latest = new Map<string, StudyData['events'][number]>();
   for (const e of data.events)
@@ -60,6 +56,10 @@ function numberValue(s: string): number | null {
 }
 export function objectiveScore(q: Question, answer: string): number {
   if (q.examTask?.map) return mapScore(q, answer);
+  if (structuredTask(q)) {
+    const grade = scoreAdvanced(q, answer, objectiveScore);
+    return grade && !grade.pending && grade.max ? grade.earned / grade.max : 0;
+  }
   if (!answer.trim()) return 0;
   if (
     [
@@ -116,6 +116,13 @@ export function objectiveScore(q: Question, answer: string): number {
 export function assertQuestionFormat(q: Question) {
   if (!QUESTION_TYPES.some((t) => t.id === q.type))
     throw new Error('不支持的题型：' + q.type);
+  if (advancedDefinition(q.type)) {
+    if(!structuredTask(q)||q.examTask)throw new Error('高级题型缺少匹配的 advanced 内容或使用了考试专用标记');
+    const errors=inspectAdvancedContent(q.advanced);
+    if(errors.length)throw new Error(errors.map(issue=>issue.path.join('.')+' '+issue.message).join('；'));
+    return;
+  }
+  if(q.advanced)throw new Error('题型和 advanced 内容不匹配');
   if (
     q.type === 'choice' &&
     (!q.options ||

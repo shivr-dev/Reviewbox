@@ -19,6 +19,7 @@ import {nextIntervention,interventionResults} from '../lib/learning-intervention
 import {transferEvidence} from '../lib/transfer-evidence';
 import {analyseExamAlignment,emptyExamSources} from '../lib/exam-alignment';
 import {examStrategyEvidence,examStrategySuggestion} from '../lib/exam-strategy-evidence';
+import {advancedExamples} from '../lib/advanced-question-examples';
 
 const now=Date.now();
 test('repeated misses across modes can use a reusable practice source without sending the protected question', () => {
@@ -407,6 +408,24 @@ test('sprint written answers can be independently submitted and checked locally 
   assert.equal(events[0].answer, 'my independent answer');
   assert.equal(events[0].learningEvidence?.assessment, 'self');
   assert.equal(sprintCoverage([question], events)[0].status, 'practiced');
+});
+
+test('structured test answers can be checked against the reference after submission without AI', async () => {
+  await switchAccount('structured-assessment-self-check');
+  const question=advancedExamples().questions.find(q=>q.type==='experiment_design')!;
+  const session={id:'structured-check',title:'Experiment design',mode:'test' as const,
+    items:[{question,reason:'assessment',priority:0}]};
+  const answer=JSON.stringify({fields:{independent:'摆长',procedure:'分别测量十个周期的时间，再除以十。'}});
+  const draft={...newAssessment(session),answers:{[question.id]:answer}};
+  const manual={questionId:question.id,structured:{procedure:.5}};
+  await assert.rejects(scoreAssessment(session,draft,manual),/请先交卷/);
+  const submitted={...draft,status:'grading' as const,submittedAt:new Date().toISOString()};
+  assert.equal((await scoreAssessment(session,submitted,undefined,currentNamespace(),false)).status,'grading');
+  assert.equal((await scoreAssessment(session,submitted,manual)).status,'complete');
+  const [event]=(await loadData()).events;
+  assert.equal(event.learningEvidence?.assessment,'self');
+  assert.equal(event.structuredGrade?.criteria.find(row=>row.id==='procedure')?.earned,2);
+  assert.equal(event.structuredGrade?.criteria.find(row=>row.id==='independent')?.earned,2);
 });
 
 test('Check-in draft survives and finishing twice retains grades, configuration and one linked exam',async()=>{

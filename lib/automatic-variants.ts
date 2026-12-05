@@ -21,7 +21,7 @@ function practiceSources(data: StudyData, now: number) {
   const lessonPrefixes = (data.jobs ?? []).filter(j => j.kind === 'course')
     .flatMap(j => (j.sections ?? []).filter((s: any) => s.content)
       .map((s: any) => 'lesson-q:' + s.id + ':' + s.revision + ':practice:'));
-  return data.questions.filter(q => !q.examTask &&
+  return data.questions.filter(q => !q.examTask && !q.advanced &&
     (reusable(q, now) || (q.tags.includes('course-content') && q.verified &&
       lessonPrefixes.some(prefix => q.id.startsWith(prefix)) &&
       reusable({ ...q, tags: q.tags.filter(t => t !== 'course-content') }, now))));

@@ -216,41 +216,6 @@
   margin-top: 28px;
   gap: 15px;
 }
-.director-report-values {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
-  margin: 30px 0;
-}
-.director-report-values article {
-  border: 2px solid #e5e8ea;
-  border-radius: 18px;
-  padding: 24px 18px;
-}
-.director-report-values span {
-  display: block;
-  font-size: 12px;
-  color: var(--muted);
-}
-.director-report-values strong {
-  display: block;
-  font-size: 25px;
-  margin: 15px 0;
-  color: #168acb;
-}
-.director-report-values small {
-  font-size: 11px;
-  color: var(--muted);
-  line-height: 1.7;
-}
-.director-report details {
-  font-size: 12px;
-  line-height: 1.9;
-  margin-top: 22px;
-}
-.director-report h2 {
-  font-size: 19px;
-}
 .director-ai-note {
   max-width: 550px;
   text-align: left;
@@ -299,9 +264,6 @@
     min-height: 440px;
   }
   .director-options {
-    grid-template-columns: 1fr;
-  }
-  .director-report-values {
     grid-template-columns: 1fr;
   }
   .director-current h1 {

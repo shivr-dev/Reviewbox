@@ -9,6 +9,8 @@
   "community.publishedEmpty": "You haven’t published any study packs yet.",
   "copySkillInstructions": "Copy prompt",
   "skillWorkflow": "Give the prompt to your AI tool, then paste the study pack it generates.",
+  "下载完整 Skill": "Download full Skill",
+  "下载 JSON Schema": "Download JSON Schema",
   "importSkillOutput": "Import generated content",
   "skillManualCopy": "Select the instructions below to copy them manually.",
   "authoringTools": "Authoring and layout",

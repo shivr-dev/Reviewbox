@@ -185,5 +185,13 @@
   "action.reason.53": "今は、優先すべき期限のある課題はありません。休憩するか、自分で学習方法を選べます。",
   "action.reason.54": "まずは学習項目・語句・問題・教材を読み込んで、学習計画の土台を作りましょう。",
   "action.label.55": "次の予定を見る",
-  "action.label.56": "学習内容を読み込む"
+  "action.label.56": "学習内容を読み込む",
+  "report.checkpoint": "学習のまとめ",
+  "report.activity": "学習日 {{days}} 日 · 有効回答 {{count}} 回",
+  "report.completed": "練習 {{blocks}} 回 · 回答 {{count}} 回",
+  "report.trend": "前の7日間と比べて {{change}} ポイント",
+  "report.exams": "試験 {{count}} 件 · 設定した換算方法",
+  "report.recheck": "復習が必要な回答 {{count}} 回",
+  "report.metrics": "学習状況",
+  "report.method": "次の復習を計画"
 }

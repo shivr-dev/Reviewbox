@@ -12,6 +12,10 @@ import NaviAvatar from './navi-avatar';
 import NaviSourceWorkspace from './navi-source-workspace';
 import QuestionVisual from './question-visual';
 import { openNavi } from './navi-workspace';
+import AdvancedAnswer from './advanced-answer';
+import { decodeAdvancedResponse } from '@/lib/question-registry';
+import { hasPartResponse, proofStepHasContent, structuredTask } from '@/lib/advanced-question-validation';
+import type { AnswerEvent, Question } from '@/lib/model';
 
 const questionStep = 'grading:回看题目';
 const solutionStep = 'grading:解题思路';
@@ -99,7 +103,7 @@ export function TeachingReview({
         <div className="guided-stage" ref={stage}>
           {readingWorkspace(<article className="teaching-reading">
             <h1 id="teaching-title" ref={heading} tabIndex={-1}>
-              {q ? action.title : tr('grading:这份学习材料已更新')}
+              <MathText>{q ? action.title : tr('grading:这份学习材料已更新')}</MathText>
             </h1>
             {q && (
               <>
@@ -166,7 +170,7 @@ export function TeachingReview({
                     <div className="teaching-comparison">
                       <section className="teaching-attempt">
                         <h2>{tr('study:原作答')}</h2>
-                        <MathText>{attempt?.answer}</MathText>
+                        {attempt&&<PreviousAnswer question={q} attempt={attempt}/>}
                       </section>
                       <section className="teaching-answer">
                         <h2><Check size={17} aria-hidden="true" />{tr('grading:参考答案')}</h2>
@@ -199,4 +203,42 @@ export function TeachingReview({
       </div>
     </section>
   );
+}
+
+function renderFormula(value:string,format?:AnswerEvent['answerFormat']) {
+  const text=value.trim();
+  return format==='latex'&&text&&!/^(?:\$|\\\(|\\\[)/.test(text) ? '\\('+text+'\\)' : text;
+}
+
+function PreviousAnswer({question,attempt}:{question:Question;attempt:AnswerEvent}) {
+  const value=attempt.answer??'';
+  const task=attempt.structuredGrade?.task??structuredTask(question);
+  if(!task)return <MathText>{renderFormula(value,attempt.answerFormat)}</MathText>;
+  if(task.kind==='proof_chain'){
+    const steps=decodeAdvancedResponse(task.kind,value)?.steps.filter(proofStepHasContent)??[];
+    const statements=new Map([...task.givens,...task.statements].map(item=>[item.id,item.text]));
+    const rules=new Map(task.rules.map(rule=>[rule.id,rule.label]));
+    if(!steps.length)return <p className="muted">{tr('study:navi.live.noAnswer')}</p>;
+    return <ol className="teaching-steps teaching-proof-attempt">
+      {steps.map(step=>{
+        const label=step.statement?statements.get(step.statement):undefined;
+        const rule=step.rule?rules.get(step.rule):undefined;
+        const premises=step.premises.flatMap(id=>statements.get(id)??[]);
+        return <li key={step.id}>
+          <div>
+            {label&&label!==step.conclusion&&<p><MathText>{label}</MathText></p>}
+            {step.conclusion&&<p><MathText>{step.conclusion}</MathText></p>}
+            {step.formula&&<p><MathText>{renderFormula(step.formula,step.formulaFormat??'latex')}</MathText></p>}
+            {rule&&rule!==step.reason&&<p className="muted"><MathText>{rule}</MathText></p>}
+            {step.reason&&<p className="muted"><MathText>{step.reason}</MathText></p>}
+            {!!premises.length&&<p className="muted"><MathText>{premises.join(' · ')}</MathText></p>}
+          </div>
+        </li>;
+      })}
+    </ol>;
+  }
+  const snapshot={...question,type:task.kind,advanced:task};
+  return hasPartResponse(snapshot,value)
+    ? <AdvancedAnswer question={snapshot} value={value} disabled mode="test" onChange={()=>{}}/>
+    : <p className="muted">{tr('study:navi.live.noAnswer')}</p>;
 }

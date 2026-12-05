@@ -6,6 +6,7 @@ import {MATH_AUTHORING_SKILL} from './math-authoring-skill';
 import {SCIENTIFIC_IMPORT_SKILL,BIOLOGY_IMPORT_SKILL} from './scientific-skill';
 import { learningTemplate } from './import-templates';
 import { EXAM_IMPORT_SKILL } from './exam-skill';
+import { advancedImportSkill } from './advanced-import-skill';
 import { validatePack, smartParse } from './importer';
 import type { Subject } from './model';
 export function parseImportText(text: string, subject?: Subject) {
@@ -30,7 +31,8 @@ export function parseImportText(text: string, subject?: Subject) {
 }
 export { IMPORT_EXAMPLE } from './learning-example';
 import { IMPORT_EXAMPLE } from './learning-example';
-export const LEARNING_IMPORT_SKILL = `# Reviewbox 学习包出题 Skill 4.1 · 2026-11-01 · schemaVersion 1
+export const IMPORT_SKILL_VERSION = '5.0';
+export const LEARNING_IMPORT_SKILL = `# Reviewbox 学习包出题 Skill ${IMPORT_SKILL_VERSION} · 2026-12-05 · schemaVersion 1
 
 根据我随后提供的学科、知识范围、难度、题量和题型，制作原创学习包。只输出一个合法 JSON 对象，可放在一个 json 代码块中。不要输出聊天说明，不要输出备份记录或个人掌握度。
 
@@ -42,7 +44,7 @@ export const LEARNING_IMPORT_SKILL = `# Reviewbox 学习包出题 Skill 4.1 · 2
 - subject 仅可选 chinese / math / english / ce / physics / chemistry / biology / history。CE 包含 SAT、ACT、TOEFL、MAP、Duolingo 英语训练。各学科学习框架一致。
 - knowledge 每项字段必须与下面示例一致。节点 ID 唯一；skills 至少一个，包含 id/title/difficulty。importance 和 examWeight 在 0–1。difficulty 是 1–5 整数。
 - questions 必须包含示例中的必填字段，schemaVersion:1。每道题 nodeId 引用本包 knowledge 中的节点，subject 与该节点一致，skillId 必须属于该节点。id 在包内唯一。expectedSeconds 为 1–3600。
-- 题型 type 可选 recall（回忆卡）、choice（选择）、blank（填空）、matching（连线）、pinyin（看拼音写汉字）、subjective（主观表达）。严格遵守我指定的题型范围。
+- 基础题型 type 为 recall（回忆卡）、choice（选择）、blank（填空）、matching（连线）、pinyin（看拼音写汉字）、subjective（主观表达）。高级题型以「高级题型与评分」为准，须使用对应的 type 和 advanced 数据。严格遵守我指定的题型范围。
 - choice: options 为 2–6 个不同的完整选项字符串；answer 必须与其中一个完整字符串完全相同，不能只写 A/B/C/D。解释正确项与干扰项。
 - blank: 数学填空的 answer 优先用不带 LaTeX 包裹的纯数字或分数（如 2、1/2），公式仍可用在题干与解析。prompt 用 ____ 表示空位，answer 是简洁答案；acceptedAnswers 可给等价表达字符串数组。多个空按题目声明的分隔符输入。
 - pinyin: 系统不提供汉字输入框，显示答案后手动选择答对/不确定/答错。prompt 只给带声调拼音，answer 为汉字，explanation 为空字符串。一个字词对应一个 knowledge 节点与独立掌握度；同篇字词的 questions 使用相同 collectionId 与 collectionTitle（例如“藤野先生字词”），篇目是集合而非知识点。
@@ -103,6 +105,7 @@ const learningLabels: Record<string, string> = {
 };
 export const IMPORT_SKILL =
   LEARNING_IMPORT_SKILL +
+  '\n\n' + advancedImportSkill() +
   '\n\n## 六种普通学习题型的完整示例\n每个代码块都是可独立导入的完整学习包，不需要拼接。按所需题型选用一个，新增题目时确保节点和能力引用有效。拼音题只显示拼音与汉字，不需要解释，也不需要输入汉字。\n' +
   Object.entries(learningLabels)
     .map(

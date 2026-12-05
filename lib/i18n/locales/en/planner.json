@@ -185,5 +185,13 @@
   "action.reason.53": "No higher-priority tasks are due. Take a break or choose how you want to study.",
   "action.reason.54": "Import topics, vocabulary, questions or lessons so your study plan has content to work with.",
   "action.label.55": "View upcoming tasks",
-  "action.label.56": "Import learning content"
+  "action.label.56": "Import learning content",
+  "report.checkpoint": "Stage recap",
+  "report.activity": "{{days}} study days · {{count}} valid attempts",
+  "report.completed": "{{blocks}} practice sessions · {{count}} attempts",
+  "report.trend": "{{change}} percentage points vs. the previous seven days",
+  "report.exams": "{{count}} exams · your grading scale",
+  "report.recheck": "{{count}} attempts to revisit",
+  "report.metrics": "Learning performance",
+  "report.method": "Plan your next review"
 }

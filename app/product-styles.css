@@ -32,8 +32,11 @@
 @import './guided-practice.css';
 @import './guided-teaching.css';
 @import './guided-assessment.css';
+@import './guided-course.css';
+@import './structured-questions.css';
 @import './home-workspace.css';
 @import './subjects-workspace.css';
 @import './public-community.css';
 @import './results-desk.css';
+@import './study-review-report.css';
 @import './exam-workspace.css';

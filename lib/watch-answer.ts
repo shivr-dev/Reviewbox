@@ -1,4 +1,5 @@
 import {objectiveScore} from './question-tools';
+import { watchSupportsQuestion } from './question-registry';
 import {objective,guessingSignals,learningSchedule} from './learning-intelligence';
 import {errorCauseEstimate} from './learning-evidence';
 import type {AnswerEvent,StudyData} from './model';
@@ -13,6 +14,7 @@ export type WatchAnswer = {
 const finite = (v: number, maximum: number) => Number.isFinite(v) && v >= 0 && v <= maximum;
 export function watchAnswerEvent(data: StudyData, input: WatchAnswer, now = Date.now()): AnswerEvent {
   const q = data.questions.find(q => q.id === input.questionId);
+  if(q&&!watchSupportsQuestion(q))throw new Error('这道题需要在网页端完成');
   if (!q || q.reviewStatus === 'paused') throw new Error('题目不存在或已暂停，请同步后重试');
   if (!/^[\w:-]{1,150}$/.test(input.eventId) || !/^[\w:-]{1,150}$/.test(input.sessionId)) throw new Error('作答标识无效');
   const at = Date.parse(input.occurredAt), start = Date.parse(input.displayedAt), reveal = Date.parse(input.revealedAt);

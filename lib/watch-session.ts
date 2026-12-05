@@ -5,6 +5,7 @@ import {watchAgenda} from './watch-agenda';
 import {watchAnswerEvent,type WatchAnswer} from './watch-answer';
 import {wrongQuestions} from './question-tools';
 import {objective,reusable} from './learning-intelligence';
+import { watchSupportsQuestion } from './question-registry';
 import {coursePracticeQuestions,courseCompletionRecords} from './course-lifecycle';
 export type NativeSession={id:string;kind:'session';status:'active'|'complete';ownerDeviceId:string;mode:'review'|'test';pressure:boolean;createdAt:string;completedAt?:string;title:string;items:QueueItem[];deadline?:number;eventIds?:string[];courseId?:string;coursePhase?:'practice'|'verify'};
 export function startWatchSession(data:StudyData,input:any,deviceId:string,now=Date.now()):NativeSession {
@@ -33,7 +34,7 @@ export function startWatchSession(data:StudyData,input:any,deviceId:string,now=D
     } else throw new Error('学习安排已变化，请重新查看建议');
   } else {
     const wrong=new Set(wrongQuestions(data).map(q=>q.id));
-    const eligible={...data,questions:data.questions.filter(q=>(!input.assessmentOnly||objective(q))&&(!input.wrong||wrong.has(q.id))&&(!input.type||q.type===input.type))};
+    const eligible={...data,questions:data.questions.filter(q=>watchSupportsQuestion(q)&&(!input.assessmentOnly||objective(q))&&(!input.wrong||wrong.has(q.id))&&(!input.type||q.type===input.type))};
     const limit=Math.max(1,Math.min(16,Number.isInteger(input.limit)?input.limit:5));
     items=buildQueue(eligible,{subject:input.subject==='all'?undefined:input.subject,scope:input.scope,limit,now,practice:true});
   }
@@ -43,13 +44,14 @@ export function startWatchSession(data:StudyData,input:any,deviceId:string,now=D
     if(!Array.isArray(input.questionIds)||!input.questionIds.length||input.questionIds.length>100||new Set(input.questionIds).size!==input.questionIds.length)throw new Error('离线任务清单无效');
     items=input.questionIds.map((id:string)=>{
       const question=data.questions.find(q=>q.id===id);
-      if(!question||!question.verified||!reusable(question,now))throw new Error('离线任务内容已暂停、过期或需要重新核验');
+      if(!question||!question.verified||!reusable(question,now)||!watchSupportsQuestion(question))throw new Error('离线任务已暂停、过期、待核验或需要网页端');
       return {question,priority:1,reason:'已选离线学习任务'};
     });
   }
+  if(mode==='review'&&input.questionIds===undefined)items=items.filter(i=>watchSupportsQuestion(i.question));
   if(!items.length)throw new Error('没有符合条件的可用题目，请先导入并同步资料');
   if(input.assessmentOnly)mode='test';
-  if(mode==='test'&&items.some(i=>!objective(i.question)))throw new Error('此测试包含无法自动评分的题型，请选择可自动评分题目；原测试与作答仍会保留。');
+  if(mode==='test'&&items.some(i=>!watchSupportsQuestion(i.question)||!objective(i.question)))throw new Error('此测试包含手表无法作答或自动评分的题型，请在网页端完成；原测试与作答仍会保留。');
   const seconds=items.reduce((s,i)=>s+Math.max(15,Math.min(1200,i.question.expectedSeconds||60)),0);
   return {id:input.sessionId,kind:'session',status:'active',ownerDeviceId:deviceId,mode,pressure,title,items,createdAt:new Date(startedAt).toISOString(),...(input.courseId?{courseId:input.courseId,coursePhase:input.coursePhase==='verify'?'verify':'practice'}:{}),...(pressure?{deadline:startedAt+seconds*1000}:{})};
 }

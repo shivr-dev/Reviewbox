@@ -185,5 +185,13 @@
   "action.reason.53": "Aucune tâche prévue n’est plus prioritaire. Il est possible de faire une pause ou de choisir une autre activité d’étude.",
   "action.reason.54": "Importer d’abord des notions, du vocabulaire, des questions ou des cours pour permettre la planification.",
   "action.label.55": "Voir les prochaines activités",
-  "action.label.56": "Importer du contenu d’étude"
+  "action.label.56": "Importer du contenu d’étude",
+  "report.checkpoint": "Bilan de l’étape",
+  "report.activity": "{{days}} jours d’étude · {{count}} tentatives valides",
+  "report.completed": "{{blocks}} séances d’entraînement · {{count}} tentatives",
+  "report.trend": "{{change}} points par rapport aux sept jours précédents",
+  "report.exams": "{{count}} examens · ton barème",
+  "report.recheck": "{{count}} tentatives à revoir",
+  "report.metrics": "Résultats d’apprentissage",
+  "report.method": "Préparer la prochaine révision"
 }

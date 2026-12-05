@@ -185,5 +185,13 @@
   "action.reason.53": "No hay tareas pendientes más prioritarias. Puedes descansar o elegir cómo seguir estudiando.",
   "action.reason.54": "Importa primero conceptos, vocabulario, preguntas o cursos para que el plan pueda organizar tu estudio.",
   "action.label.55": "Ver las próximas actividades",
-  "action.label.56": "Importar contenido de estudio"
+  "action.label.56": "Importar contenido de estudio",
+  "report.checkpoint": "Resumen de la etapa",
+  "report.activity": "{{days}} días de estudio · {{count}} intentos válidos",
+  "report.completed": "{{blocks}} sesiones de práctica · {{count}} intentos",
+  "report.trend": "{{change}} puntos porcentuales frente a los siete días anteriores",
+  "report.exams": "{{count}} exámenes · tu escala de notas",
+  "report.recheck": "{{count}} intentos para repasar",
+  "report.metrics": "Rendimiento de aprendizaje",
+  "report.method": "Planifica tu próximo repaso"
 }

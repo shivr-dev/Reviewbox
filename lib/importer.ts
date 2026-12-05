@@ -17,6 +17,7 @@ import {
   scoringPolicySchema,
 } from './grading-rules';
 import { diagramSchema } from './diagram-spec';
+import { advancedContentSchema } from './question-registry';
 import type {JsonRepairResult} from './import-json-repair';
 const subjects = SUBJECTS.map((x) => x.id);
 const safeText = z.string().max(100000);
@@ -62,6 +63,7 @@ export const nodeSchema = z.object({
   tags: z.array(z.string()).optional(),
 });
 export const questionSchema = z.object({
+  advanced: advancedContentSchema.optional(),
   answerFormat:z.enum(['text','latex','mixed']).optional(),
   metadataConfidence: z
     .object({
@@ -140,6 +142,7 @@ export const questionSchema = z.object({
   transferFrom: z.string().max(160).optional(),
   referenceProvenance: z.object({kind:z.literal('generated-variant'),generatedAt:z.string().datetime(),model:z.string().max(100),trainingGoal:z.string().max(1000),changes:z.string().max(2000),sources:z.array(z.object({id:z.string().max(100),source:z.enum(['k12','eduqs','cjeval']),url:z.string().url().max(500),revision:z.string().max(80),sourceId:z.string().max(200),license:z.string().max(200),rights:z.string().max(50)})).max(60)}).optional(),
   collectionId: z.string().max(160).optional(),
+  dependencyGroup:z.string().min(1).max(160).optional(),
   collectionTitle: z.string().max(200).optional(),
   passage: z.string().max(30000).optional(),
   rubric: z.array(rubricItemSchema).max(20).optional(),
@@ -261,6 +264,18 @@ export function validatePack(value: any): Pack {
     // Missing subjective rubrics enter the import review; they cannot be installed until confirmed.
     if (q.type !== 'subjective' || q.rubric?.length)
       assertQuestionFormat(q as Question);
+    if(q.advanced?.kind==='multipart'){
+      q.advanced.parts=q.advanced.parts.map((part,index)=>{
+        const child=questionSchema.parse(part.question);
+        const childNode=ids.get(child.nodeId);
+        if(!childNode||child.subject!==q.subject||childNode.subject!==child.subject||
+          !childNode.skills.some(sk=>sk.id===child.skillId)||
+          child.rubric?.some(row=>!childNode.skills.some(sk=>sk.id===row.skillId)))
+          throw new Error('第 '+(i+1)+' 题子题 '+(index+1)+' 缺少有效的知识点或能力引用');
+        assertQuestionFormat(child);
+        return {...part,question:{...child,verified:false,verification:undefined}};
+      });
+    }
     seen.add(q.id);
     return { ...q, verified: false, verification: undefined };
   });
@@ -397,18 +412,21 @@ export function packZip(pack: Pack) {
       'Knowledge content is separate from personal mastery and answer history.',
     ),
   };
-  const questions = pack.questions.map((q, qi) => ({
-    ...q,
+  const withAssets = (q:Question, pathId:string):Question => ({
+    ...q, advanced:q.advanced?.kind==='multipart'?{...q.advanced,parts:q.advanced.parts.map((part,i)=>({
+      ...part,question:withAssets(part.question,pathId+'-p'+i),
+    }))}:q.advanced,
     media: q.media?.map((m, mi) => {
       if (!m.src.startsWith('data:'))
         throw new Error('插图尚未载入，不能导出不完整的学习包。');
       const match = m.src.match(/^data:image\/(png|jpeg|webp);base64,(.+)$/)!;
       if (!match) throw new Error('插图格式不支持导出');
-      const path = `assets/q${qi}-${mi}.${match[1] === 'jpeg' ? 'jpg' : match[1]}`;
+      const path = `assets/q${pathId}-${mi}.${match[1] === 'jpeg' ? 'jpg' : match[1]}`;
       files[path] = Uint8Array.from(atob(match[2]), (c) => c.charCodeAt(0));
       return { ...m, src: path };
     }),
-  }));
+  });
+  const questions = pack.questions.map((q,qi)=>withAssets(q,String(qi)));
   files['questions.json'] = strToU8(JSON.stringify(questions));
   return zipSync(files);
 }
@@ -421,8 +439,8 @@ export function downloadPack(pack: Pack) {
 }
 export async function extractFile(
   file: File,
-  options:{repairJson?:boolean}={},
-): Promise<{ text?: string; pack?: Pack; backup?: any; repairs?:JsonRepairResult[] }> {
+  options:{repairJson?:boolean;reviewPack?:boolean}={},
+): Promise<{ text?: string; pack?: Pack; rawPack?:unknown; backup?: any; repairs?:JsonRepairResult[] }> {
   if (file.size > 15 * 1024 * 1024) throw new Error('请导入 15 MB 以内的文件');
   const ext = file.name.split('.').at(-1)?.toLowerCase();
   const repairs:JsonRepairResult[]=[];
@@ -433,7 +451,8 @@ export async function extractFile(
   }
   if (ext === 'json') {
     const v = await parseJSON(await file.text());
-    return v.records ? { backup: v,repairs } : { pack: validatePack(v),repairs };
+    if(v?.records)return {backup:v,repairs};
+    return options.reviewPack?{rawPack:v,repairs}:{pack:validatePack(v),repairs};
   }
   if (['txt', 'csv', 'tsv', 'md'].includes(ext ?? ''))
     return { text: await file.text() };
@@ -453,7 +472,10 @@ export async function extractFile(
       const questions = await parse('questions.json');
       if (!Array.isArray(questions)) throw new Error('题目文件需要为题目列表');
       let mediaTotal = 0;
-      for (const q of questions)
+      const visitMedia=(q:any,depth=0)=>{
+        if(!q||depth>1)return;
+        if(q.advanced?.kind==='multipart'&&Array.isArray(q.advanced.parts))
+          q.advanced.parts.slice(0,18).forEach((p:any)=>visitMedia(p?.question,depth+1));
         if (Array.isArray(q.media))
           for (const m of q.media) {
             if (typeof m.src !== 'string' || !m.src.startsWith('assets/'))
@@ -461,15 +483,22 @@ export async function extractFile(
             if (
               m.src.includes('..') ||
               !/^assets\/[a-zA-Z0-9_./-]+\.(png|jpe?g|webp)$/i.test(m.src)
-            )
+            ) {
+              if(options.reviewPack)continue;
               throw new Error('插图路径不安全');
+            }
             const data = zip[m.src];
-            if (!data) throw new Error(`缺少插图文件：${m.src}`);
+            if (!data) {
+              if(options.reviewPack)continue;
+              throw new Error(`缺少插图文件：${m.src}`);
+            }
             mediaTotal += data.length;
-            if (data.length > 650000 || mediaTotal > 5000000)
+            if (data.length > 650000 || mediaTotal > 5000000){
+              if(options.reviewPack)continue;
               throw new Error(
                 '插图较大，请将每张压缩到 650 KB 以内、总计 5 MB 以内。',
               );
+            }
             const png =
                 data[0] === 137 &&
                 data[1] === 80 &&
@@ -479,24 +508,26 @@ export async function extractFile(
               webp =
                 strFromU8(data.slice(0, 4)) === 'RIFF' &&
                 strFromU8(data.slice(8, 12)) === 'WEBP';
-            if (!png && !jpeg && !webp)
+            if (!png && !jpeg && !webp) {
+              if(options.reviewPack)continue;
               throw new Error('插图不是有效的 PNG、JPG 或 WebP 文件');
+            }
             let binary = '';
             for (let i = 0; i < data.length; i += 8192)
               binary += String.fromCharCode(...data.subarray(i, i + 8192));
             m.src = `data:image/${png ? 'png' : jpeg ? 'jpeg' : 'webp'};base64,${btoa(binary)}`;
           }
-      return {
-        repairs,
-        pack: validatePack({
+      };
+      questions.forEach(q=>visitMedia(q));
+      const rawPack={
           schemaVersion: manifest.schemaVersion,
           manifest,
           knowledge: await parse('knowledge.json'),
           questions,
           ...(zip['rubrics.json'] ? { rubrics: await parse('rubrics.json') } : {}),
           ...(zip['keyterms.json'] ? { keyterms: await parse('keyterms.json') } : {}),
-        }),
       };
+      return options.reviewPack?{rawPack,repairs}:{pack:validatePack(rawPack),repairs};
     }
     const names = Object.keys(zip)
       .filter((n) =>

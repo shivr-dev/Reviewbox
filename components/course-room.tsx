@@ -5,21 +5,7 @@ import { CourseSources, CourseStudyTools } from './course-tools';
 import HtmlCourse from './html-course';
 import { verifyCourseQuestions } from '@/lib/course-verification';
 import { useEffect, useRef, useState } from 'react';
-import {
-  ArrowLeft,
-  ArrowRight,
-  Check,
-  ChevronLeft,
-  ChevronRight,
-  MessageSquare,
-  Send,
-  X,
-  RotateCcw,
-  FileText,
-  BookOpen,
-  PanelLeftClose,
-  PanelLeftOpen,
-} from 'lucide-react';
+import { ArrowRight, Check, MoreHorizontal, RotateCcw } from 'lucide-react';
 import { useReview } from './review-context';
 import { currentNamespace, put } from '@/lib/store';
 import { prepareCourseLearningSession } from '@/lib/course-lifecycle';
@@ -39,167 +25,24 @@ import {
 } from '@/lib/course-model';
 import { type Question } from '@/lib/model';
 import MathText from './math-text';
-import {openNavi,openNaviEditor} from './navi-workspace';
+import {NaviButton,openNavi,openNaviEditor} from './navi-workspace';
 import {createPortal} from 'react-dom';
 import NaviSourceWorkspace from './navi-source-workspace';
-function ProcessExplorer({ content }: { content: CourseContent }) {
-  const [step, setStep] = useState(0);
-  return (
-    <section className="lesson-process">
-      <p className="eyebrow">PROCESS</p>
-      <h2>
-        <MathText>{content.process.title}</MathText>
-      </h2>
-      <div className="lesson-process-tabs">
-        {content.process.steps.map((s, i) => (
-          <button
-            key={i}
-            className={i === step ? 'active' : ''}
-            onClick={() => setStep(i)}
-            aria-label={'过程步骤 ' + (i + 1)}
-          >
-            <span>{i + 1}</span>
-            <MathText>{s.title}</MathText>
-          </button>
-        ))}
-      </div>
-      <article key={step}>
-        <span>{tr("study:步骤")}{step + 1} / {content.process.steps.length}
-        </span>
-        <h3>
-          <MathText>{content.process.steps[step].title}</MathText>
-        </h3>
-        <p>
-          <MathText>{content.process.steps[step].explanation}</MathText>
-        </p>
-      </article>
-      <div className="button-row">
-        <button
-          className="quiet"
-          disabled={step === 0}
-          onClick={() => setStep(step - 1)}
-        >
-          <ChevronLeft size={16} />{tr("study:上一步")}</button>
-        <button
-          className="quiet"
-          disabled={step === content.process.steps.length - 1}
-          onClick={() => setStep(step + 1)}
-        >{tr("study:下一步")}<ChevronRight size={16} />
-        </button>
-      </div>
-    </section>
-  );
-}
-function Checkpoint({
-  q,
-  passed,
-  locked,
-  onResult,
-}: {
-  q: Question;
-  passed: boolean;
-  locked: boolean;
-  onResult: (q: Question, answer: string, at: number) => Promise<void>;
-}) {
-  const [answer, setAnswer] = useState(''),
-    [checked, setChecked] = useState(false),
-    [busy, setBusy] = useState(false),
-    [error, setError] = useState('');
-  const element = useRef<HTMLDivElement>(null),
-    shown = useRef(Date.now());
-  useEffect(() => {
-    const ob = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting)) {
-          shown.current = Date.now();
-          ob.disconnect();
-        }
-      },
-      { threshold: 0.2 },
-    );
-    if (element.current) ob.observe(element.current);
-    return () => ob.disconnect();
-  }, [q.id]);
-  const correct = answer === q.answer;
-  return (
-    <div className="lesson-check" ref={element}>
-      <div className="section-head">
-        <span>{tr("study:理解检验")}</span>
-        {passed && (
-          <span className="course-passed">
-            <Check size={14} />{tr("study:已通过")}</span>
-        )}
-      </div>
-      <h3>
-        <MathText>{q.prompt}</MathText>
-      </h3>
-      <div className="lesson-check-options">
-        {q.options?.map((o, i) => (
-          <button
-            key={i}
-            disabled={locked || busy || checked || passed}
-            className={
-              (answer === o ? 'chosen ' : '') +
-              (checked && o === q.answer ? 'correct' : '')
-            }
-            onClick={() => setAnswer(o)}
-          >
-            <b>{String.fromCharCode(65 + i)}</b>
-            <MathText>{o}</MathText>
-          </button>
-        ))}
-      </div>
-      {!checked && !passed && (
-        <button
-          className="secondary"
-          disabled={!answer || busy || locked}
-          onClick={async () => {
-            setBusy(true);
-            setError('');
-            try {
-              await onResult(q, answer, shown.current);
-              setChecked(true);
-            } catch (e) {
-              setError(e instanceof Error ? e.message : '记录未保存');
-            } finally {
-              setBusy(false);
-            }
-          }}
-        >
-          {busy ? tr("study:正在保存") : tr("study:检查答案")}
-        </button>
-      )}
-      {(checked || passed) && (
-        <div className="lesson-check-feedback">
-          <b>
-            {passed || correct ? tr("study:理解检验已通过") : tr("study:请根据解析重新检查推理。")}
-          </b>
-          <p>
-            <MathText>{q.explanation}</MathText>
-          </p>
-          {!correct && !passed && (
-            <button
-              className="quiet"
-              onClick={() => {
-                setChecked(false);
-                setAnswer('');
-                shown.current = Date.now();
-              }}
-            >{tr("study:重新作答")}</button>
-          )}
-        </div>
-      )}
-      {error && <p role="alert">{error}</p>}
-    </div>
-  );
-}
+import GuidedFocusHeader from './guided-focus-header';
+import { CourseCheckpoint, courseLessonSteps } from './course-lesson-steps';
+
 export default function CourseRoom({ courseId }: { courseId: string }) {
-  const { data, refresh, navigate, notify, start, aiReady, section: routeSection } = useReview();
+  const { data, refresh, navigate, notify, aiReady, section: routeSection } = useReview();
   const initial = data.jobs?.find(
     (j) => j.id === courseId && j.kind === 'course',
   ) as Course | undefined;
   const [course, setCourse] = useState(initial),
-    [navOpen, setNavOpen] = useState(true),
+    [step, setStep] = useState(0),
+    [footerHost, setFooterHost] = useState<HTMLDivElement | null>(null),
+    [recording, setRecording] = useState(false),
+    [finishing, setFinishing] = useState(false),
+    [feedback, setFeedback] = useState<'correct' | 'review'>(),
+    [leavingFeedback, setLeavingFeedback] = useState(false),
     [bookmarksOnly, setBookmarksOnly] = useState(false),
     [chatOpen, setChatOpen] = useState(false),
     [editorHost,setEditorHost]=useState<HTMLElement|null>(null),
@@ -219,7 +62,10 @@ export default function CourseRoom({ courseId }: { courseId: string }) {
     ns = useRef(currentNamespace()),
     queue = useRef(Promise.resolve()),
     stop = useRef(false),
-    lock = useRef(false);
+    lock = useRef(false),
+    checkLock = useRef(false),
+    stageRef = useRef<HTMLElement>(null),
+    toolsRef = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     if (initial && ref.current?.id !== initial.id) {
       ref.current = initial;
@@ -266,34 +112,58 @@ export default function CourseRoom({ courseId }: { courseId: string }) {
       setError(tr("study:请先完成本地保存后再退出。"));
     }
   }
+  function moveToStep(index: number) {
+    setStep(index);
+    setFeedback(undefined);
+    setLeavingFeedback(false);
+  }
   function select(index: number) {
-    if (working || !ref.current) return;
+    if (working || checkLock.current || !ref.current || !ref.current.sections[index]) return;
+    if (toolsRef.current) toolsRef.current.open = false;
     void update({ ...ref.current, current: index }).catch(() => {});
+    moveToStep(0);
+    setPracticeRequested(false);
+    setNeedsPracticeImport(false);
     setProposal(null);
     setSelection('');
-    document
-      .querySelector('.lesson-article')
-      ?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   }
   useEffect(()=>{if(!routeSection||!ref.current)return;const index=ref.current.sections.findIndex(s=>s.id===routeSection);if(index>=0&&index!==ref.current.current)select(index);},[routeSection,initial?.id]);
+  useEffect(() => {
+    moveToStep(0);
+  }, [section?.id, section?.revision]);
+  useEffect(() => {
+    if (!feedback) return;
+    const fade = window.setTimeout(() => setLeavingFeedback(true), 1800);
+    const clear = window.setTimeout(() => setFeedback(undefined), 2150);
+    return () => { window.clearTimeout(fade); window.clearTimeout(clear); };
+  }, [feedback]);
   async function result(q: Question, answer: string, at: number) {
-    if (!ref.current || working) return;
-    await recordCourseCheck(ref.current, q, answer, at, ns.current);
-    if (answer === q.answer) {
-      const c = ref.current;
-      await update({
-        ...c,
-        sections: c.sections.map((s) =>
-          s.id === section?.id
-            ? { ...s, passed: [...new Set([...s.passed, q.id])] }
-            : s,
-        ),
-      });
+    const current = ref.current;
+    if (!current || !section || working || lock.current || checkLock.current ||
+        current.sections[current.current]?.id !== section.id)
+      throw new Error(tr('study:保存未完成，请保留页面并重试。'));
+    checkLock.current = true;
+    setRecording(true);
+    try {
+      await recordCourseCheck(current, q, answer, at, ns.current);
+      if (answer === q.answer) {
+        const latest = ref.current!;
+        await update({
+          ...latest,
+          sections: latest.sections.map((item) => item.id === section.id
+            ? { ...item, passed: [...new Set([...item.passed, q.id])] } : item),
+        });
+      }
+      await refresh();
+      setLeavingFeedback(false);
+      setFeedback(answer === q.answer ? 'correct' : 'review');
+    } finally {
+      checkLock.current = false;
+      setRecording(false);
     }
-    await refresh();
   }
   async function resume() {
-    if (!ref.current || lock.current) return;
+    if (!ref.current || lock.current || checkLock.current) return;
     lock.current = true;
     stop.current = false;
     setWorking('正在继续编制课程');
@@ -323,7 +193,7 @@ export default function CourseRoom({ courseId }: { courseId: string }) {
   async function complete() {
     const c = ref.current;
     const currentSection = c?.sections[c.current];
-    if (!c || !currentSection?.content || working || lock.current) return;
+    if (!c || !currentSection?.content || working || lock.current || checkLock.current) return;
     if (currentNamespace() !== ns.current) {
       setError(tr("study:账户已切换，请重新打开课程"));
       return;
@@ -342,6 +212,7 @@ export default function CourseRoom({ courseId }: { courseId: string }) {
       ),
     };
     lock.current = true;
+    setFinishing(true);
     try {
       await update(next);
       await refresh();
@@ -371,13 +242,9 @@ export default function CourseRoom({ courseId }: { courseId: string }) {
       setError(courseErrorMessage(e));
     } finally {
       lock.current = false;
+      setFinishing(false);
       setWorking('');
     }
-  }
-  function ask() {
-    const selected = window.getSelection()?.toString().trim().slice(0, 1800);
-    if (selected) setSelection(selected);
-    if(ref.current&&section)openNavi({type:'course',id:ref.current.id,sectionId:section.id,selectedText:selected});
   }
   async function send(mode: 'revise', overrideMessage?: string) {
     const c=ref.current,currentSection=c?.sections[c.current],requestMessage=(overrideMessage??message).trim();
@@ -443,6 +310,32 @@ export default function CourseRoom({ courseId }: { courseId: string }) {
       setError(tr("study:恢复未完成，请重试。"));
     }
   }
+  async function saveSectionTools(changes: Pick<CourseSection, 'bookmarked' | 'studyMemo'>) {
+    const current = ref.current;
+    if (!current || !section || currentNamespace() !== ns.current)
+      throw new Error(tr('study:账户已切换，请重新打开课程'));
+    await update({
+      ...current,
+      sections: current.sections.map((item) => item.id === section.id ? { ...item, ...changes } : item),
+    });
+  }
+
+  const checks = course && section ? courseQuestions(course, section, 'checks') : [];
+  const steps = content && !content.html ? courseLessonSteps(content, checks) : [];
+  const activeIndex = Math.min(step, Math.max(0, steps.length - 1));
+  const activeStep = steps[activeIndex];
+  const count = Math.max(1, steps.length);
+  const activeKey = [section?.id, section?.revision, activeStep?.id ?? (content ? 'interactive' : 'waiting')].join(':');
+  const previousKey = useRef(activeKey);
+  useEffect(() => {
+    if (previousKey.current === activeKey) return;
+    previousKey.current = activeKey;
+    if (stageRef.current) {
+      stageRef.current.scrollTop = 0;
+      stageRef.current.querySelector('h1')?.focus({ preventScroll: true });
+    }
+  }, [activeKey]);
+
   if (!course)
     return (
       <section className="panel">
@@ -450,390 +343,152 @@ export default function CourseRoom({ courseId }: { courseId: string }) {
         <button onClick={() => navigate('subjects')}>{tr("study:返回学科")}</button>
       </section>
     );
-  const checks = section ? courseQuestions(course, section, 'checks') : [];
-  const completed = course.sections.filter((s) => s.completedAt).length;
+
+  const completed = course.sections.filter((item) => item.completedAt).length;
+  const busy = !!working || recording || finishing;
+  const lastStep = activeIndex + 1 >= count;
+  const lastSection = course.sections.every((item, index) => index === course.current || item.completedAt);
+  const checkPending = checks.some((q) => !section?.passed.includes(q.id));
+  const advanceLabel = tr(lastStep
+    ? (lastSection ? 'study:完成课程并练习' : 'study:完成本节并继续')
+    : 'study:下一步');
+  const stepLabel = activeStep?.label;
+  const target = { type: 'course' as const, id: course.id, sectionId: section?.id };
+  const position = (activeIndex + 1) + ' / ' + count;
+  function advance() {
+    if (busy) return;
+    if (lastStep) void complete();
+    else moveToStep(activeIndex + 1);
+  }
+
   return (
-    <div className="course-room">
-      <header className="course-topbar">
-        <button className="quiet" onClick={() => void leave()}>
-          <ArrowLeft size={16} />{tr("study:返回学科")}</button>
-        <div>
-          <b>{course.title}</b>
-          <span>
-            {completed} / {course.sections.length}{tr("study:节已完成")}</span>
-        </div>
-        <button
-          className="quiet"
-          aria-label={tr("study:切换课程目录")}
-          onClick={() => setNavOpen(!navOpen)}
-        >
-          {navOpen ? <PanelLeftClose size={18} /> : <PanelLeftOpen size={18} />}
-        </button>
-      </header>
-      {error && (
-        <div className="course-error" role="alert">
-          {error}
-          <button
-            onClick={() =>
-              void flush()
-                .then(() => setError(''))
-                .catch(() => {})
-            }
-          >{tr("study:重试保存")}</button>
-        </div>
-      )}
-      <div
-        className={'course-workspace ' + (navOpen ? '' : 'directory-collapsed')}
-      >
-        {navOpen && (
-          <aside className="course-directory">
-            <p>{tr("study:课程目录")}</p>
-            <label className="course-bookmark-filter">
-              <input
-                type="checkbox"
-                checked={bookmarksOnly}
-                onChange={(e) => setBookmarksOnly(e.target.checked)}
-              />{tr("study:只看书签")}</label>
-            {bookmarksOnly && !course.sections.some((s) => s.bookmarked) && (
-              <p className="muted">{tr("study:尚未添加书签，可在小节顶部添加。")}</p>
-            )}
-            <nav>
-              {course.sections.map(
-                (s, i) =>
-                  (!bookmarksOnly || s.bookmarked) && (
-                    <button
-                      key={s.id}
-                      disabled={!!working}
-                      className={i === course.current ? 'active' : ''}
-                      onClick={() => select(i)}
-                    >
-                      <span>
-                        {s.completedAt ? (
-                          <Check size={14} />
-                        ) : (
-                          String(i + 1).padStart(2, '0')
-                        )}
-                      </span>
-                      <div>
-                        {s.title}
-                        {s.bookmarked && <small>{tr("study:已加入书签")}</small>}
-                        <small>
-                          {s.completedAt
-                            ? tr("study:已完成")
-                            : s.content
-                              ? tr("common:可以学习")
-                              : tr("common:等待编制")}
-                        </small>
-                      </div>
-                    </button>
-                  ),
-              )}
-            </nav>
-            <details>
-              <summary>
-                <FileText size={14} />{tr("study:教材与笔记依据")}</summary>
-              <p>{course.sourceNames.join('、') || '直接输入的学习资料'}</p>
-              <pre>{section?.source}</pre>
+    <div className="course-room guided-course guided-practice" data-ui-mode="guided-focus"
+      data-feedback={feedback} data-feedback-phase={feedback && leavingFeedback ? 'leaving' : undefined}>
+      <GuidedFocusHeader onExit={() => void leave()} exitLabel={tr('study:保存并退出')} busy={busy}
+        onBack={activeIndex > 0 ? () => moveToStep(activeIndex - 1) : undefined}
+        progress={content ? ((activeIndex + Number(!activeStep?.question || section!.passed.includes(activeStep.question.id))) / count) * 100 : 0}
+        progressLabel={course.title + ' · ' + tr('study:步骤') + ' ' + position} position={position}>
+        <details className="guided-tools guided-course-tools" ref={toolsRef} onKeyDown={(event) => {
+          if (event.key !== 'Escape' || !event.currentTarget.open) return;
+          event.stopPropagation();
+          event.currentTarget.open = false;
+          event.currentTarget.querySelector('summary')?.focus();
+        }}>
+          <summary aria-label={tr('common:更多选项')} title={tr('common:更多选项')}><MoreHorizontal size={21}/></summary>
+          <div className="guided-tools-popover">
+            <div className="guided-course-outline-heading">
+              <strong>{course.title}</strong>
+              <span>{completed} / {course.sections.length} {tr('study:节已完成')}</span>
+            </div>
+            <details className="guided-course-tool-group" open>
+              <summary>{tr('study:课程目录')}</summary>
+              <label className="course-bookmark-filter">
+                <input type="checkbox" checked={bookmarksOnly} onChange={(event) => setBookmarksOnly(event.target.checked)} />
+                {tr('study:只看书签')}
+              </label>
+              {bookmarksOnly && !course.sections.some((item) => item.bookmarked) &&
+                <p className="muted">{tr('study:尚未添加书签，可在小节顶部添加。')}</p>}
+              <nav className="guided-course-outline" aria-label={tr('study:课程目录')}>
+                {course.sections.map((item, index) => (!bookmarksOnly || item.bookmarked) &&
+                  <button type="button" key={item.id} disabled={busy} title={item.title}
+                    aria-current={index === course.current ? 'step' : undefined} onClick={() => select(index)}>
+                    <span>{item.completedAt ? <Check size={15} /> : index + 1}</span>
+                    <span>{item.title}<small>{tr(item.completedAt ? 'study:已完成'
+                      : item.content ? 'common:可以学习' : 'common:等待编制')}
+                      {item.bookmarked && <> · {tr('study:已加入书签')}</>}</small></span>
+                  </button>)}
+              </nav>
             </details>
-            {course.status !== 'ready' && (
-              <button
-                className="secondary"
-                disabled={!aiReady || !!working}
-                onClick={() => void resume()}
-              >{tr("study:继续编制剩余课程")}</button>
-            )}
-            {working && (
-              <p className="muted" role="status">
-                {working}
-              </p>
-            )}
-          </aside>
-        )}
-        <NaviSourceWorkspace key={section?.id} target={{type:'course',id:course.id,sectionId:section?.id}} subject={course.subject} priority={30}>
-        <main
-          className="lesson-article"
-          key={section?.id + ':' + section?.revision}
-        >
-          {!content ? (
-            <section className="lesson-wait">
-              <BookOpen size={32} />
-              <h2>{tr("study:本节课件尚未编制")}</h2>
-              <p>{tr("study:已经完成的课件已保存在本地。继续编制时只处理缺少的章节。")}</p>
-              {section?.error && (
-                <p role="alert">{courseErrorMessage(section.error)}</p>
-              )}
-              <button
-                className="primary"
-                disabled={!aiReady || !!working}
-                onClick={() => void resume()}
-              >
-                {working || '继续编制课程'}
-              </button>
-            </section>
-          ) : (
-            <>
-              <CourseStudyTools
-                key={section!.id}
-                section={section!}
-                onSave={async (changes) => {
-                  const c = ref.current;
-                  if (!c || currentNamespace() !== ns.current)
-                    throw new Error('账户已切换，请重新打开课程');
-                  await update({
-                    ...c,
-                    sections: c.sections.map((s) =>
-                      s.id === section!.id ? { ...s, ...changes } : s,
-                    ),
-                  });
+            {section && <CourseStudyTools key={section.id} section={section} onSave={saveSectionTools} />}
+            {content && content.format !== 'free-html'
+              ? <CourseSources content={content} source={section!.source} />
+              : <details className="guided-course-tool-group">
+                  <summary>{tr('study:教材与笔记依据')}</summary>
+                  <pre>{section?.source}</pre>
+                </details>}
+            {content && <details className="guided-course-tool-group">
+              <summary>{tr('study:本节教材依据与版本')}</summary>
+              {content.sourceQuotes.map((quote, index) => <blockquote key={index}><MathText>{quote}</MathText></blockquote>)}
+              <p>{tr('study:第')}{section!.revision}{tr('study:版 · 原始资料与历史作答均保留。')}</p>
+              {section!.history.length > 0 && <button type="button" className="quiet" disabled={busy} onClick={() => void undo()}>
+                <RotateCcw size={15} />{tr('study:恢复上一版本')}
+              </button>}
+            </details>}
+            {content && !content.html && <button type="button" className="quiet" disabled={busy || !aiReady}
+              onClick={() => {
+                if (toolsRef.current) toolsRef.current.open = false;
+                openNaviEditor(target);
+                void send('revise', '将此课件升级为自由布局的互动 HTML 教件。根据知识特点设计可操作的演示和解释动画，保留全部教材内容与练习衔接。');
+              }}>{tr('study:升级为互动课件')}</button>}
+            {course.status !== 'ready' && <button type="button" className="quiet" disabled={busy || !aiReady}
+              onClick={() => void resume()}>{tr('study:继续编制剩余课程')}</button>}
+          </div>
+        </details>
+      </GuidedFocusHeader>
+
+      <div className="guided-canvas">
+        <main className="guided-stage" ref={stageRef}>
+          <NaviSourceWorkspace key={section?.id} target={target} subject={course.subject} priority={30}>
+            <article className="guided-course-step" key={activeKey} data-interactive={!!content?.html || undefined}>
+              {!!error && <div className="guided-course-error" role="alert"><p>{error}</p>
+                <button type="button" className="quiet" disabled={busy}
+                  onClick={() => void flush().then(() => setError('')).catch(() => {})}>{tr('study:重试保存')}</button>
+              </div>}
+              {stepLabel && <p className="guided-course-kicker"><MathText>{stepLabel}</MathText></p>}
+              <h1 tabIndex={-1}>
+                {content ? <MathText>{activeStep?.title ?? content.title}</MathText> : tr('study:本节课件尚未编制')}
+              </h1>
+              {!content && <div className="guided-course-prose">
+                <p>{tr('study:已经完成的课件已保存在本地。继续编制时只处理缺少的章节。')}</p>
+                {section?.error && <p role="alert">{courseErrorMessage(section.error)}</p>}
+              </div>}
+              {content?.html && <HtmlCourse html={content.html} freeForm={content.format === 'free-html'}
+                title={content.title} checks={checks} passed={section!.passed} state={section!.interactiveState}
+                locked={busy} onCheck={result}
+                onState={async (state) => {
+                  const current = ref.current;
+                  if (current) await update({ ...current, sections: current.sections.map((item) =>
+                    item.id === section!.id ? { ...item, interactiveState: state } : item) });
                 }}
-              />
-              {content.format !== 'free-html' && (
-                <CourseSources content={content} source={section!.source} />
-              )}
-              {content.html ? (
-                <HtmlCourse
-                  html={content.html}
-                  freeForm={content.format === 'free-html'}
-                  title={content.title}
-                  checks={checks}
-                  passed={section!.passed}
-                  state={section!.interactiveState}
-                  locked={!!working}
-                  onCheck={result}
-                  onState={async (state) => {
-                    const c = ref.current;
-                    if (c)
-                      await update({
-                        ...c,
-                        sections: c.sections.map((s) =>
-                          s.id === section!.id
-                            ? { ...s, interactiveState: state }
-                            : s,
-                        ),
-                      });
-                  }}
-                  onPractice={async () => {
-                    // Generated HTML may call its bridge while initializing. Only a
-                    // click in the host footer can advance persistent course state.
-                    setPracticeRequested(true);
-                    document
-                      .querySelector('.lesson-footer')
-                      ?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-                  }}
-                  onAsk={(text) => {
-                    setSelection(text);
-                    openNavi({type:'course',id:course.id,sectionId:section?.id,selectedText:text});
-                  }}
-                />
-              ) : (
-                <>
-                  <button
-                    className="quiet"
-                    disabled={!!working || !aiReady}
-                    onClick={() => {
-                      openNaviEditor({type:'course',id:course.id,sectionId:section?.id});
-                      void send(
-                        'revise',
-                        '将此课件升级为自由布局的互动 HTML 教件。根据知识特点设计可操作的演示和解释动画，保留全部教材内容与练习衔接。',
-                      );
-                    }}
-                  >{tr("study:升级为互动课件")}</button>
-                  <div className="lesson-heading">
-                    <p className="eyebrow">
-                      LESSON {String(course.current + 1).padStart(2, '0')}{tr("study:· 课程复习")}</p>
-                    <h1>
-                      <MathText>{content.title}</MathText>
-                    </h1>
-                    <div className="lesson-objectives">
-                      <b>{tr("study:学习目标")}</b>
-                      <ul>
-                        {content.objectives.map((o, i) => (
-                          <li key={i}>
-                            <MathText>{o}</MathText>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  </div>
-                  {content.uncertainties.length > 0 && (
-                    <details className="lesson-source-gap">
-                      <summary>{tr("study:需要核对的教材信息")}</summary>
-                      {content.uncertainties.map((s, i) => (
-                        <p key={i}>
-                          <MathText>{s}</MathText>
-                        </p>
-                      ))}
-                    </details>
-                  )}
-                  {content.concepts.map((concept, i) => (
-                    <section className="lesson-concept" key={i}>
-                      <div className="lesson-section-heading">
-                        <span>{String(i + 1).padStart(2, '0')}</span>
-                        <h2>
-                          <MathText>{concept.title}</MathText>
-                        </h2>
-                      </div>
-                      <div className="lesson-prose">
-                        <MathText>{concept.explanation}</MathText>
-                      </div>
-                      <div className="lesson-why">
-                        <b>{tr("study:理解其原理")}</b>
-                        <p>
-                          <MathText>{concept.why}</MathText>
-                        </p>
-                      </div>
-                      <div className="lesson-example">
-                        <p className="eyebrow">WORKED EXAMPLE</p>
-                        <h3>
-                          <MathText>{concept.example.prompt}</MathText>
-                        </h3>
-                        <details>
-                          <summary>{tr("study:展开完整分析过程")}</summary>
-                          <ol>
-                            {concept.example.steps.map((s, j) => (
-                              <li key={j}>
-                                <MathText>{s}</MathText>
-                              </li>
-                            ))}
-                          </ol>
-                          <p className="lesson-conclusion">
-                            <b>{tr("study:结论")}</b>
-                            <MathText>{concept.example.answer}</MathText>
-                          </p>
-                        </details>
-                      </div>
-                      <details className="lesson-misconception">
-                        <summary>{tr("study:辨析易错理解：")}<MathText>{concept.misconception}</MathText>
-                        </summary>
-                        <p>
-                          <MathText>{concept.correction}</MathText>
-                        </p>
-                      </details>
-                      {checks[i] && (
-                        <Checkpoint
-                          key={checks[i].id}
-                          q={checks[i]}
-                          passed={section!.passed.includes(checks[i].id)}
-                          locked={!!working}
-                          onResult={result}
-                        />
-                      )}
-                    </section>
-                  ))}
-                  <section className="lesson-comparison">
-                    <h2>
-                      <MathText>{content.comparison.title}</MathText>
-                    </h2>
-                    <div className="course-table-scroll">
-                      <table>
-                        <thead>
-                          <tr>
-                            {content.comparison.columns.map((c, i) => (
-                              <th key={i}>
-                                <MathText>{c}</MathText>
-                              </th>
-                            ))}
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {content.comparison.rows.map((row, i) => (
-                            <tr key={i}>
-                              {row.map((c, j) => (
-                                <td key={j}>
-                                  <MathText>{c}</MathText>
-                                </td>
-                              ))}
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </section>
-                  <ProcessExplorer content={content} />
-                  {checks.slice(content.concepts.length).map((q) => (
-                    <Checkpoint
-                      key={q.id}
-                      q={q}
-                      passed={section!.passed.includes(q.id)}
-                      locked={!!working}
-                      onResult={result}
-                    />
-                  ))}
-                  <section className="lesson-recall">
-                    <p className="eyebrow">RETRIEVAL</p>
-                    <h2>{tr("study:闭卷回顾")}</h2>
-                    <p className="muted">{tr("study:暂时离开讲解，尝试完整说明以下问题。需要时可以返回相关段落，或在课程答疑中请求进一步解释。")}</p>
-                    <ol>
-                      {content.recall.map((r, i) => (
-                        <li key={i}>
-                          <MathText>{r}</MathText>
-                        </li>
-                      ))}
-                    </ol>
-                  </section>
-                  <details className="lesson-evidence">
-                    <summary>{tr("study:本节教材依据与版本")}</summary>
-                    {content.sourceQuotes.map((q, i) => (
-                      <blockquote key={i}>
-                        <MathText>{q}</MathText>
-                      </blockquote>
-                    ))}
-                    <p>{tr("study:第")}{section!.revision}{tr("study:版 · 原始资料与历史作答均保留。")}</p>
-                    {section!.history.length > 0 && (
-                      <button
-                        className="secondary"
-                        disabled={!!working}
-                        onClick={() => void undo()}
-                      >
-                        <RotateCcw size={15} />{tr("study:恢复上一版本")}</button>
-                    )}
-                  </details>
-                </>
-              )}
-              <footer className="lesson-footer">
-                <div>
-                  {content.format === 'free-html' ? (
-                    <b>{tr("study:完成互动学习后，进入巩固练习")}</b>
-                  ) : (
-                    <b>
-                      {
-                        checks.filter((q) => section!.passed.includes(q.id))
-                          .length
-                      }{' '}
-                      / {checks.length}{tr("study:项理解检验已通过")}</b>
-                  )}
-                  <p>{tr("study:完成本节后继续下一节；课程结束后进入巩固练习。")}</p>
-                  {practiceRequested && (
-                    <p role="status">{tr("study:课件已就绪，请点击右侧按钮确认完成。")}</p>
-                  )}
-                  {needsPracticeImport && (
-                    <p role="status">{tr("study:该课程暂无已核验巩固题。可先导入课程题目，稍后从学习计划继续。")}</p>
-                  )}
-                </div>
-                {needsPracticeImport && (
-                  <button
-                    className="secondary"
-                    onClick={() => navigate('library')}
-                  >{tr("study:导入课程巩固题")}</button>
-                )}
-                <button
-                  className="primary"
-                  disabled={
-                    !!working ||
-                    checks.some((q) => !section!.passed.includes(q.id))
-                  }
-                  onClick={() => void complete()}
-                >
-                  {course.current === course.sections.length - 1
-                    ? tr("study:完成课程并练习")
-                    : tr("study:完成本节并继续")}
-                  <ArrowRight size={16} />
-                </button>
-              </footer>
-            </>
-          )}
+                onPractice={async () => {
+                  // The embedded document may request practice during startup. Only the host button advances.
+                  setPracticeRequested(true);
+                }}
+                onAsk={(text) => {
+                  setSelection(text);
+                  openNavi({ ...target, selectedText: text });
+                }}
+              />}
+              {activeStep?.body}
+              {activeStep?.question && <CourseCheckpoint question={activeStep.question}
+                passed={!!section?.passed.includes(activeStep.question.id)} locked={busy} footer={footerHost}
+                onCheck={result} onContinue={advance} continueLabel={advanceLabel} />}
+            </article>
+          </NaviSourceWorkspace>
         </main>
-        </NaviSourceWorkspace>
+
+        <footer className="guided-footer lesson-footer">
+          {feedback && <div key={feedback} className="guided-outcome" role="status">
+            <strong>{feedback === 'correct' && <Check size={16} />}{tr(feedback === 'correct' ? 'study:答对' : 'study:答错')}</strong>
+          </div>}
+          <div className="guided-mentor"><NaviButton iconOnly target={target}
+            motion={leavingFeedback ? 'idle' : feedback === 'correct' ? 'success' : feedback === 'review' ? 'error' : 'idle'} /></div>
+          <div className="guided-actions">
+            {working && <p role="status">{working}</p>}
+            {practiceRequested && !needsPracticeImport && <p role="status">{tr('study:课件已就绪，请确认后继续。')}</p>}
+            {needsPracticeImport && <p role="status">{tr('study:该课程暂无已核验巩固题。可先导入课程题目，稍后从学习计划继续。')}</p>}
+            <div ref={setFooterHost}>
+              {needsPracticeImport ? <button type="button" className="primary" onClick={() => navigate('library')}>
+                {tr('study:导入课程巩固题')}<ArrowRight size={16} />
+              </button> : !content ? <button type="button" className="primary" disabled={busy || !aiReady} onClick={() => void resume()}>
+                {tr('common:继续编制')}<ArrowRight size={16} />
+              </button> : !activeStep?.question ? <button type="button" className="primary"
+                disabled={busy || (lastStep && checkPending)} onClick={advance}>
+                {finishing ? tr('study:正在保存') : advanceLabel}<ArrowRight size={16} />
+              </button> : null}
+            </div>
+          </div>
+        </footer>
       </div>
       {chatOpen&&editorHost&&createPortal(<section className="navi-course-editor" aria-label={tr('study:navi.editor.title')}>
         <header><h3>{tr('study:navi.editor.title')}</h3><button type="button" onClick={()=>{setChatOpen(false);window.dispatchEvent(new Event('review:navi-tool-close'));}} aria-label={tr('study:navi.close')}>×</button></header>
