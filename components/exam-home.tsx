@@ -5,7 +5,7 @@ import {useTranslation} from 'react-i18next';
 import {tr, formatDate, formatNumber} from '@/lib/i18n';
 import {localDay} from '@/lib/model';
 import {subjectLabel} from '@/lib/presentation';
-import {planExamSprint, sprintJobs, sprintSummary, upcomingSchoolExams} from '@/lib/exam-sprint';
+import {buildLastLook, planExamSprint, sprintJobs, sprintSummary, upcomingSchoolExams} from '@/lib/exam-sprint';
 import {completedExams, pendingExamScores, validResult} from '@/lib/exam-outcomes';
 import {studyAgenda, type StudyAction} from '@/lib/study-orchestrator';
 import {presentHomeAction} from '@/lib/presentation';
@@ -29,9 +29,15 @@ export default function ExamHome({planned, onLaunch, blocked = false}: {
   const agenda=planned??studyAgenda(data);
   const next=presentHomeAction(agenda.primary,data);
   const days=exam?Math.round((Date.parse(exam.date)-Date.parse(today))/86400000):0;
-  const keepCurrent=agenda.primary.kind==='resume' && !active && (!exam || days>1);
+  const examFirst=data.settings.learningProfile?.usage==='exam';
+  const inTimedAssessment=agenda.decisionTrace.candidates[0]?.constraint==='active-timed-assessment';
+  const keepCurrent=inTimedAssessment ||
+    (agenda.primary.kind==='resume' && !active && (!exam || days>(examFirst?7:1)));
   const topics=exam?data.nodes.filter(n=>n.subject===exam.subject&&(!exam.scope.length||exam.scope.includes(n.id))):[];
   const scope=topics.slice(0,3).map(n=>n.title).join(' · ');
+  const activeForExam=active?.examId===exam?.id ? active : undefined;
+  const lookNow=!!exam && days===0 && (!active || !!activeForExam) &&
+    buildLastLook(data,activeForExam?.scope??topics.map(n=>n.id),5).length>0;
   const covered=new Set(sprints.filter(s=>s.examId===exam?.id).flatMap(s=>sprintSummary(data,s).nodeIds));
   const plan=exam&&!active?planExamSprint(data,exam,minutes,goal):null;
   const practice=plan?.phases.find(p=>p.kind!=='recall');
@@ -53,11 +59,11 @@ export default function ExamHome({planned, onLaunch, blocked = false}: {
         </dl>}
         <div className="learning-actions">
           {keepCurrent?<button className="primary" disabled={blocked} onClick={()=>onLaunch?onLaunch(next):navigate('plan','all','launch:'+next.id)}>{next.label}<ArrowRight size={17}/></button>:
-          <button className="primary" onClick={()=>navigate('sprint',active?.id??exam?.id)}>
-            {active?t('resume'):t('prepare')}<ArrowRight size={17}/>
+          <button className="primary" onClick={()=>navigate('sprint',active?.id??exam?.id,lookNow?'last-look:5':undefined)}>
+            {t(lookNow?'lastLook':active?'resume':'prepare')}<ArrowRight size={17}/>
           </button>}
-          {keepCurrent&&<button className="quiet" onClick={()=>navigate('sprint',exam?.id)}>{t('title')}</button>}
-          {!active&&!keepCurrent&&<button className="quiet" onClick={()=>navigate('results','all','schedule')}>{t('schedule')}</button>}
+          {(keepCurrent||lookNow)&&<button className="quiet" onClick={()=>navigate('sprint',active?.id??exam?.id)}>{t(active?'resume':'title')}</button>}
+          {!active&&!keepCurrent&&!lookNow&&<button className="quiet" onClick={()=>navigate('results','all','schedule')}>{t('schedule')}</button>}
         </div>
       </div>
       <div className="exam-home-aside">

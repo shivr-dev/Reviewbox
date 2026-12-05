@@ -1,11 +1,12 @@
 import { buildQueue, computeMastery, nodeMastery } from './engine';
-import { validExamDate, validResult } from './exam-outcomes';
+import { examFeedback, validExamDate, validResult } from './exam-outcomes';
 import { dependencyLinks } from './learning-evidence';
 import { objective, reusable } from './learning-intelligence';
-import { isExamScheduled, localDay, type AnswerEvent, type Exam, type Question, type QueueItem, type StudyData } from './model';
+import { isExamScheduled, keyOf, localDay, type AnswerEvent, type Exam, type Mastery, type Question, type QueueItem, type StudyData } from './model';
 import { policyFor } from './policy-config';
 
 export const SPRINT_TIMES = [15, 30, 60, 90, 120, 180] as const;
+export const LAST_LOOK_TIMES = [3, 5, 10, 15] as const;
 export const SPRINT_GOALS = ['consolidate', 'weakness', 'check', 'review'] as const;
 export type SprintGoal = typeof SPRINT_GOALS[number];
 export type SprintPhase = { kind: 'recall' | 'diagnose' | 'practice' | 'retest' | 'check'; seconds: number; ids: string[] };
@@ -27,14 +28,16 @@ export type ExamSprint = SprintPlan & {
   endedAt?: string;
   phase: number;
   budgetUsedMs: number;
+  budgetLimitMs?: number;
   lastTick?: number;
   timerOwner?: string;
 };
 
 export const sprintPhaseId = (sprint: ExamSprint, phase = sprint.phase) =>
   sprint.id + ':phase:' + phase;
+export const sprintBudgetMs = (s: ExamSprint) => s.budgetLimitMs ?? s.minutes * 60_000;
 export const sprintTimeLeft = (s: ExamSprint, now = Date.now()) =>
-  Math.max(0, s.minutes * 60_000 - s.budgetUsedMs - (
+  Math.max(0, sprintBudgetMs(s) - s.budgetUsedMs - (
     s.status === 'running' && s.lastTick !== undefined
       ? Math.min(6000, Math.max(0, now - s.lastTick)) : 0
   ));
@@ -86,7 +89,7 @@ export function planExamSprint(data: StudyData, exam: Exam, minutes: number, goa
   const focus = new Set([...scope, ...required.keys()]);
   if (minutes >= 15) {
     const plan = { examId: exam.id, examTitle: exam.title, subject: exam.subject, scope, minutes, goal, adaptive: true } as const;
-    const phases = adaptivePhases(data, plan, [], minutes * 60, now, required);
+    const phases = adaptivePhases(data, plan, [], minutes * 60, now, required, states);
     return phases.length ? { ...plan, phases } : null;
   }
   const feedback = data.exams
@@ -168,6 +171,11 @@ export function sprintQuestions(data: StudyData, scope: readonly string[], now =
   return data.questions.filter(q => ids.has(q.nodeId) && !q.examTask && reusable(q, now));
 }
 
+export function examScope(data: StudyData, exam: Pick<Exam, 'subject' | 'scope'>) {
+  return data.nodes.filter(n => n.subject === exam.subject && (!exam.scope.length || exam.scope.includes(n.id)))
+    .map(n => n.id);
+}
+
 const methodKey = (q: Question) => JSON.stringify([q.nodeId, q.skillId, q.type]);
 const estimate = (q: Question) => expectedSprintSeconds({question: q, priority: 0, reason: ''});
 const weak = (event?: AnswerEvent) => !!event && (event.score < .85 || event.outcome !== 'correct');
@@ -182,6 +190,40 @@ function latestAnswers(events: AnswerEvent[], key = (event: AnswerEvent) => even
     if (!event.voidedBy && (!latest.has(id) || latest.get(id)!.occurredAt <= event.occurredAt)) latest.set(id, event);
   }
   return latest;
+}
+
+export function buildLastLook(data: StudyData, scope: readonly string[], minutes: number, now = Date.now()) {
+  type Card = { id: string; nodeId: string; kind: 'miss' | 'formula' | 'topic'; text: string; prompt?: string };
+  const questions = sprintQuestions(data, scope, now);
+  const latest = latestAnswers(data.events.filter(e => Date.parse(e.occurredAt) <= now));
+  const nodes = new Map(data.nodes.map(n => [n.id, n]));
+  const mistakes = questions.filter(q => weak(latest.get(q.id)))
+    .sort((a, b) => latest.get(b.id)!.occurredAt.localeCompare(latest.get(a.id)!.occurredAt));
+  const questionCard = (q: Question, kind: 'miss' | 'formula'): Card => ({
+    id: q.id, nodeId: q.nodeId, kind, prompt: q.prompt,
+    text: kind === 'formula' ? q.answer.trim() : q.explanation.trim() || q.solution?.join('\n') || q.answer.trim(),
+  });
+  const candidates: Card[] = [
+    ...mistakes.map(q => questionCard(q, 'miss')),
+    ...questions.filter(q => q.memoryFamily === 'formula').map(q => questionCard(q, 'formula')),
+    ...scope.map(id => ({id: 'topic:' + id, nodeId: id, kind: 'topic' as const, text: nodes.get(id)?.description?.trim() ?? ''})),
+  ];
+  const cards: Card[] = [];
+  const used = new Set<string>();
+  const reviewed = new Set<string>();
+  let budget = minutes * 60;
+  for (const diverse of [true, false]) {
+    for (const card of candidates) {
+      const group = card.kind + ':' + card.nodeId;
+      const seconds = clamp(Math.ceil((card.text.length + (card.prompt?.length ?? 0)) / 6) + 12, 22, 90);
+      if (!card.text || used.has(card.id) || (diverse && reviewed.has(group)) || budget < seconds) continue;
+      cards.push(card);
+      used.add(card.id);
+      reviewed.add(group);
+      budget -= seconds;
+    }
+  }
+  return cards;
 }
 
 export function sprintCoverage(questions: Question[], events: AnswerEvent[]) {
@@ -210,8 +252,23 @@ export function sprintCoverage(questions: Question[], events: AnswerEvent[]) {
   });
 }
 
-function adaptivePhases(data: StudyData, plan: Pick<SprintPlan, 'scope' | 'goal'>,
+const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
+
+// A relative ranking. Without paired exam evidence this cannot estimate score gains.
+export function sprintReviewValue({ examWeight, mastery, recentMiss, difficulty, seconds, feedback = 0 }: {
+  examWeight: number; mastery?: number; recentMiss: boolean; difficulty: number; seconds: number; feedback?: number;
+}) {
+  const level = Number.isFinite(mastery) ? clamp(mastery!, 0, 1) : .45;
+  const problem = Number.isFinite(difficulty) ? clamp((difficulty - 1) / 4, 0, 1) : .5;
+  const risk = clamp(1 - level + (recentMiss ? .23 : 0) + feedback, .05, 1);
+  const improvability = clamp(1 - Math.max(0, problem - level) * .8, .35, 1);
+  const weight = .3 + .7 * (Number.isFinite(examWeight) ? clamp(examWeight, 0, 1) : .5);
+  return weight * risk * improvability / (Math.max(25, seconds) / 60);
+}
+
+function adaptivePhases(data: StudyData, plan: Pick<SprintPlan, 'scope' | 'goal' | 'subject'>,
   completed: SprintPhase[], secondsLeft: number, now: number, prerequisites: Map<string, string[]>,
+  mastery: Record<string, Mastery>,
 ): SprintPhase[] {
   const scope = new Set(plan.scope);
   const candidates = sprintQuestions(data, [...scope, ...prerequisites.keys()], now);
@@ -231,20 +288,28 @@ function adaptivePhases(data: StudyData, plan: Pick<SprintPlan, 'scope' | 'goal'
   });
   const fresh = (q: Question) => !used.has(q.id) && latest.get(q.id)?.localDay !== localToday;
   const practicePool = candidates.filter(q => ready(q) && fresh(q));
-  const examWeights = new Map(data.nodes.map(n => [n.id, n.examWeight]));
-  const rank = (q: Question) => {
+  const nodeWeights = new Map([...prerequisites.keys()].map(id => {
+    const node = data.nodes.find(n => n.id === id);
+    return [id, {weight: node?.examWeight ?? .5, feedback: examFeedback(data, plan.subject, id, now)?.boost ?? 0}];
+  }));
+  const values = new Map(candidates.map(q => {
+    const state = mastery[keyOf(q.nodeId, q.skillId)];
     const evidence = methods.get(methodKey(q));
-    if (!scope.has(q.nodeId)) return 9;
-    const difficulty = Math.max(0, Math.min(5, q.difficulty));
-    if (plan.goal === 'weakness') return (weak(evidence) ? 6 : evidence ? 0 : 3) + difficulty / 5;
-    if (plan.goal === 'consolidate') return (weak(evidence) ? 5 : evidence ? 1 : 3) - difficulty / 5;
-    return weak(evidence) ? (completed.length ? 8 : 5) : evidence ? 0 : 6;
-  };
+    const {weight, feedback} = nodeWeights.get(q.nodeId) ?? {weight: .5, feedback: 0};
+    const value = sprintReviewValue({
+      examWeight: weight, mastery: state?.attemptCount ? state.mastery : undefined,
+      recentMiss: weak(evidence), difficulty: q.difficulty, seconds: estimate(q), feedback,
+    });
+    const goalWeight = plan.goal === 'weakness' && weak(evidence) ? 1.35 :
+      plan.goal === 'consolidate' && q.difficulty <= 2 ? 1.25 : 1;
+    return [q.id, value * goalWeight];
+  }));
   const take = (kind: SprintPhase['kind'], questions: Question[], budget: number, cap = Infinity) => {
     const phase: SprintPhase = {kind, ids: [], seconds: 0};
     const covered = new Set<string>();
-    const ordered = [...questions].sort((a, b) => rank(b) - rank(a) ||
-      (examWeights.get(b.nodeId) ?? 0) - (examWeights.get(a.nodeId) ?? 0) || estimate(a) - estimate(b));
+    const ordered = [...questions].sort((a, b) =>
+      Number(scope.has(a.nodeId)) - Number(scope.has(b.nodeId)) ||
+      values.get(b.id)! - values.get(a.id)! || estimate(a) - estimate(b));
     for (const diverse of [true, false]) {
       for (const question of ordered) {
         const cost = estimate(question);
@@ -308,5 +373,5 @@ export function replanExamSprint(data: StudyData, sprint: ExamSprint, secondsLef
     missing.forEach(visit);
   }
   sprint.scope.forEach(visit);
-  return [...completed, ...adaptivePhases(data, sprint, completed, secondsLeft, now, prerequisites)];
+  return [...completed, ...adaptivePhases(data, sprint, completed, secondsLeft, now, prerequisites, mastery)];
 }

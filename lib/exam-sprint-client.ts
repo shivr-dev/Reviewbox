@@ -1,5 +1,5 @@
 import type { IDBPObjectStore } from 'idb';
-import { replanExamSprint, sprintTimeLeft, type ExamSprint, type SprintGoal, planExamSprint } from './exam-sprint';
+import { replanExamSprint, sprintBudgetMs, sprintPhaseId, sprintTimeLeft, type ExamSprint, type SprintGoal, planExamSprint } from './exam-sprint';
 import { uid, type LocalRecord } from './model';
 import { projectRecords } from './record-projection';
 import { assertWritable, currentNamespace, database } from './store';
@@ -53,7 +53,7 @@ export async function startExamSprint(examId: string, minutes: number, goal: Spr
     return sprint;
   });
 }
-export type SprintCommand = 'resume' | 'tick' | 'pause' | 'next' | 'finish';
+export type SprintCommand = 'resume' | 'tick' | 'pause' | 'next' | 'finish' | { remainingMinutes: number };
 export async function updateExamSprint(id: string, owner: string, command: SprintCommand,
   expectedPhase: number, ns = currentNamespace(), now = Date.now()): Promise<ExamSprint> {
   return mutate(ns, async (records, write) => {
@@ -68,8 +68,28 @@ export async function updateExamSprint(id: string, owner: string, command: Sprin
     }
     if ((command === 'tick' || command === 'pause') &&
         (current.status !== 'running' || current.timerOwner !== owner)) return current;
+    if (typeof command === 'object') {
+      const { remainingMinutes } = command;
+      if (current.phase !== expectedPhase) return current;
+      if (!current.adaptive || !Number.isInteger(remainingMinutes) || remainingMinutes < 15 || remainingMinutes > 180)
+        throw new Error('budget');
+      const data = projectRecords((await records.getAll()).filter(r => r.namespace === ns));
+      const budgetUsedMs = sprintBudgetMs(current) - sprintTimeLeft(current, now);
+      const phase = current.phases[current.phase];
+      const answered = new Set(data.events.filter(e => !e.voidedBy &&
+        e.sessionId === sprintPhaseId(current)).map(e => e.questionId));
+      const groupSeconds = phase.seconds * phase.ids.filter(id => !answered.has(id)).length / Math.max(1, phase.ids.length);
+      const running = live && current.timerOwner === owner;
+      const next: ExamSprint = {
+        ...current, budgetUsedMs, budgetLimitMs: budgetUsedMs + remainingMinutes * 60_000,
+        phases: replanExamSprint(data, current, Math.max(0, remainingMinutes * 60 - groupSeconds), now),
+        status: running ? 'running' : 'paused', lastTick: running ? now : undefined, timerOwner: running ? owner : undefined,
+      };
+      await write(id, 'job', next);
+      return next;
+    }
     const left = sprintTimeLeft(current, now);
-    const budgetUsedMs = current.minutes * 60_000 - left;
+    const budgetUsedMs = sprintBudgetMs(current) - left;
     const phase = current.phase + Number(command === 'next');
     const phases = command === 'next' && current.adaptive && left && current.phases[current.phase]?.kind !== 'check'
       ? replanExamSprint(projectRecords((await records.getAll()).filter(r => r.namespace === ns)), current, left / 1000, now)

@@ -21,7 +21,9 @@ import { localDay, SUBJECTS, uid, type Subject } from '@/lib/model';
 import {
   CHECK_IN_GOALS,
   STUDY_MODES,
+  STUDY_USAGE,
   checkInWeights,
+  hasExamGoal,
   learningProfile,
   recommendStudyMode,
   type CheckInDraft,
@@ -142,7 +144,7 @@ export default function LearningCheckInView({
   const suggestedMode = inferredMode ?? profile.mode;
   const chosenMode = draft.modeAnswers?.confirmed ?? suggestedMode;
   const accepted = hasAcceptedAgreement(data.settings.termsAcceptance);
-  const showExam = profile.goals.includes('exam');
+  const showExam = hasExamGoal(profile);
   const showGpa = profile.goals.includes('gpa');
   const steps: Step[] = [
     ...(editing ? [] : introSteps),
@@ -212,7 +214,7 @@ export default function LearningCheckInView({
       window.removeEventListener('pagehide', leave);
     };
   }, [draft, busy, accountBusy]);
-  const applicable = !!exam && profile.goals.includes('exam');
+  const applicable = !!exam && showExam;
   function verify() {
     if (!exam || !applicable) return true;
     try {
@@ -565,6 +567,20 @@ export default function LearningCheckInView({
           )}
           {step === 'routine' && (
             <>
+              <fieldset className="learning-group">
+                <legend>{t('usage')}</legend>
+                <CheckInOptions
+                  label={t('usage')}
+                  disabled={busy}
+                  selected={[profile.usage ?? 'flexible']}
+                  onSelect={value => set('usage', value)}
+                  choices={STUDY_USAGE.map(value => ({
+                    value,
+                    label: t('usage.' + value),
+                    note: t('usage.description.' + value),
+                  }))}
+                />
+              </fieldset>
               <div
                 className="onboarding-time-options"
                 role="group"

@@ -4,6 +4,7 @@ import type { SprintGoal } from './exam-sprint';
 
 export const CHECK_IN_GOALS = ['exam', 'retention', 'course', 'gpa', 'explore'] as const;
 export const STUDY_MODES = ['auto', 'guided', 'manual'] as const;
+export const STUDY_USAGE = ['flexible', 'intensive', 'exam'] as const;
 type StudyMode = typeof STUDY_MODES[number];
 type ModeAnswers = { start?: StudyMode; adjust?: StudyMode; confirmed?: StudyMode };
 
@@ -18,6 +19,7 @@ export type LearningProfile = {
   subjects: Subject[];
   priorities: Subject[];
   routine: '' | 'school' | 'home' | 'flexible';
+  usage?: (typeof STUDY_USAGE)[number];
   minutes: number;
   days: number;
   mode: StudyMode;
@@ -42,6 +44,7 @@ export type CheckInDraft = {
   weights?: Record<string, number>;
   modeAnswers?: ModeAnswers;
 };
+export const hasExamGoal = (profile: LearningProfile) => profile.usage === 'exam' || profile.goals.includes('exam');
 export function learningProfile(data: StudyData): LearningProfile {
   if (data.settings.learningProfile) return {
     ...data.settings.learningProfile,
@@ -72,7 +75,7 @@ export function checkInSettings(data: StudyData, profile: LearningProfile, at: s
   const previous = data.settings.assistant;
   const weights = { ...checkInWeights(data, profile), ...weightOverrides };
   if (!Object.values(weights).some(weight => weight > 0)) throw new Error('subjects');
-  const suggestedGoal: SprintGoal = profile.format === 'concept' ? 'consolidate' :
+  const suggestedGoal: SprintGoal = profile.usage === 'exam' ? 'review' : profile.format === 'concept' ? 'consolidate' :
     profile.format === 'practice' ? 'weakness' : 'review';
   return {
     ...data.settings,
@@ -80,7 +83,8 @@ export function checkInSettings(data: StudyData, profile: LearningProfile, at: s
     learningCheckIn: undefined,
     studyMode: profile.mode,
     dailyMinutes: profile.minutes,
-    sprintPreferences: {minutes: data.settings.sprintPreferences?.minutes ?? Math.min(60, profile.minutes),
+    sprintPreferences: {minutes: data.settings.sprintPreferences?.minutes ??
+      (profile.usage === 'exam' ? 30 : Math.max(15, Math.min(120, profile.minutes))),
       goal: data.settings.sprintPreferences?.goal ?? suggestedGoal},
     assistant: {
       ...previous, version: 1, weights, dailyMinutes: profile.minutes,

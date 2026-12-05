@@ -49,6 +49,7 @@ export function scoreStudyActions(
     context=createSignalContext(data,now,policy),
     fatigue = fatigueState(data, now,policy,context),
     mode = data.settings.studyMode ?? 'guided';
+  const usage = data.settings.learningProfile?.usage;
   const completedToday = data.events.filter(
     (e) =>
       !e.voidedBy &&
@@ -125,10 +126,10 @@ export function scoreStudyActions(
         (active.kind === 'pressure' && active.status === 'active') ||
         (active.kind === 'session' && active.mode === 'test' && active.status === 'active'));
     const factors = {
-      learning: u.learning * model.learn * weakness,
+      learning: u.learning * model.learn * weakness * (usage === 'intensive' ? 1.2 : 1),
       information: u.information * model.information * information,
-      exam: (u.exam * impact.value * (model.learn + information)) / 2,
-      retention: u.retention * model.retention * retain,
+      exam: (u.exam * impact.value * (model.learn + information) * (usage === 'exam' ? 1.4 : 1)) / 2,
+      retention: u.retention * model.retention * retain * (usage === 'intensive' ? 1.15 : 1),
       continuity: active
         ? u.continuity * Math.exp(-age / u.resumeHalfLifeDays)
         : 0,
@@ -172,6 +173,7 @@ export function scoreStudyActions(
   const fingerprint = [
     policy.id,
     mode,
+    usage ?? 'flexible',
     Math.floor(now / 3600000),
     ...data.events
       .filter((e) => !e.voidedBy)

@@ -24,6 +24,8 @@ import { currentNamespace, loadData } from '@/lib/store';
 import {
   SPRINT_GOALS,
   SPRINT_TIMES,
+  LAST_LOOK_TIMES,
+  examScope,
   planExamSprint,
   sprintCoverage,
   sprintQuestions,
@@ -45,6 +47,7 @@ import { useReview } from './review-context';
 import StudyView from './study-view';
 import AssessmentRoom from './assessment-room';
 import MathText from './math-text';
+import LastLook from './last-look';
 import GuidedFocusHeader, { type GuidedFocusHeaderRenderer } from './guided-focus-header';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from './ui/dialog';
 
@@ -59,6 +62,14 @@ export default function ExamSprintView() {
   const { subject, section, data, navigate } = useReview();
   const active = sprintJobs(data).find((s) => s.status !== 'complete');
   const sprint = sprintJobs(data).find((s) => s.id === subject);
+  if (section?.startsWith('last-look:')) {
+    const exam = upcomingSchoolExams(data).find(e => e.id === subject);
+    const source = sprint ?? exam;
+    const minutes = LAST_LOOK_TIMES.find(n => section === 'last-look:' + n) ?? 5;
+    if (source) return <LastLook key={subject + section} examTitle={sprint?.examTitle ?? exam!.title}
+      subject={source.subject} scope={sprint?.scope ?? examScope(data, exam!)}
+      initialMinutes={minutes} sprintId={sprint?.id} completed={sprint?.status === 'complete'} />;
+  }
   if (sprint) return <SprintRoom key={sprint.id} initial={sprint} />;
   if (active) return <SprintRoom key={active.id} initial={active} />;
   if (subject.startsWith('exam-sprint:'))
@@ -81,7 +92,7 @@ function SprintSetup({ preferred }: { preferred: string }) {
   const [examId, setExamId] = useState(
     exams.find((e) => e.id === preferred)?.id ?? exams[0]?.id ?? '',
   );
-  const exam = exams.find((e) => e.id === examId);
+  const exam = exams.find((e) => e.id === examId) ?? exams[0];
   const [minutes, setMinutes] = useState(
     Math.max(15, data.settings.sprintPreferences?.minutes ?? 30),
   );
@@ -167,7 +178,7 @@ function SprintSetup({ preferred }: { preferred: string }) {
             <form id="sprint-settings" className="sprint-settings" onSubmit={e => { e.preventDefault(); void submit(); }}>
               <label className="sprint-exam-field">
                 {t('exam')}
-                <select value={examId} onChange={e => {
+                <select value={exam.id} onChange={e => {
                   setExamId(e.target.value);
                   setScope(undefined);
                   setError('');
@@ -236,6 +247,9 @@ function SprintSetup({ preferred }: { preferred: string }) {
               {error && <p role="alert">{error}</p>}
               {!plan && validTime && <button className="secondary"
                 onClick={() => navigate('subjects', exam.subject, 'materials')}>{t('import')}</button>}
+              <button className="quiet" onClick={() => navigate('sprint', exam.id, 'last-look:5')}>
+                <Clock3 size={16} />{t('lastLook')}
+              </button>
             </aside>
           </div>
           <Coverage scope={scopeIds} />
@@ -289,6 +303,7 @@ function SprintRoom({ initial }: { initial: ExamSprint }) {
   const [pending, setPending] = useState(false);
   const [showRecall, setShowRecall] = useState(false);
   const [endConfirm, setEndConfirm] = useState(false);
+  const [budgetOpen, setBudgetOpen] = useState(false);
   const [reviewSaved, setReviewSaved] = useState<AssessmentDraft>();
   const [immersive, setImmersive] = useState(() => {
     try {
@@ -369,15 +384,18 @@ function SprintRoom({ initial }: { initial: ExamSprint }) {
     );
     return result;
   }
-  async function act(action: SprintCommand, goHome = false) {
+  async function act(action: SprintCommand, goHome = false, lookMinutes?: number) {
     if (pending) return;
     setPending(true);
     setError('');
     try {
       await command(action);
       if (action === 'next') setShowRecall(false);
+      if (typeof action === 'object') setBudgetOpen(false);
       if (action !== 'resume') await refresh();
-      if (goHome && ns.current === currentNamespace()) navigate('home');
+      if (ns.current !== currentNamespace()) return;
+      if (lookMinutes) navigate('sprint', sprint.id, 'last-look:' + lookMinutes);
+      else if (goHome) navigate('home');
     } catch (e) {
       setError(
         t(
@@ -491,6 +509,9 @@ function SprintRoom({ initial }: { initial: ExamSprint }) {
         {canSkip && <button type="button" className="quiet" disabled={pending} onClick={() => void act('next')}>
           <SkipForward size={16} />{t('next')}
         </button>}
+        <button type="button" className="quiet" disabled={pending} onClick={() => setBudgetOpen(true)}>
+          <Clock3 size={16} />{t('changeBudget')}
+        </button>
         <button type="button" className="quiet" onClick={toggleImmersion} aria-pressed={immersive}>
           {immersive ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
           {tr(immersive ? 'study:退出沉浸' : 'study:沉浸模式')}
@@ -582,6 +603,26 @@ function SprintRoom({ initial }: { initial: ExamSprint }) {
           </div>
         )}
         {error && <p className="sprint-focus-alert" role="alert">{error}</p>}
+        <Dialog open={budgetOpen} onOpenChange={setBudgetOpen}>
+          <DialogContent>
+            <DialogTitle>{t('changeBudget')}</DialogTitle>
+            <DialogDescription>{t('changeBudget.detail')}</DialogDescription>
+            {sprint.adaptive && <div className="sprint-budget-part">
+              <h3>{t('remaining')}</h3>
+              <div className="sprint-times sprint-budget-times">
+                {[15, 30, 60].map(n => <button key={n} type="button" disabled={pending}
+                  onClick={() => void act({remainingMinutes: n})}>{n} {t('minuteUnit')}</button>)}
+              </div>
+            </div>}
+            <div className="sprint-budget-part">
+              <h3>{t('lastLook')}</h3>
+              <div className="sprint-times last-look-times">
+                {LAST_LOOK_TIMES.map(n => <button key={n} type="button" disabled={pending}
+                  onClick={() => void act('pause', false, n)}>{n} {t('minuteUnit')}</button>)}
+              </div>
+            </div>
+          </DialogContent>
+        </Dialog>
         <Dialog open={endConfirm} onOpenChange={setEndConfirm}>
           <DialogContent>
             <DialogTitle>{t('end')}</DialogTitle>
@@ -662,6 +703,9 @@ function SprintRoom({ initial }: { initial: ExamSprint }) {
         </ol>
       </section>}
       <div className="learning-actions">
+        <button className="secondary" onClick={() => navigate('sprint', sprint.id, 'last-look:5')}>
+          <Clock3 size={16} />{t('lastLook')}
+        </button>
         <button className="primary" onClick={() => navigate('home')}>
           {t('home')}
         </button>

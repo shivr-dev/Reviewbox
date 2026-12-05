@@ -23,6 +23,19 @@ export default function ExamScopePicker({
     [saving, setSaving] = useState(false),
     [message, setMessage] = useState('');
   const nodes = data.nodes.filter((n) => n.subject === subject);
+  const packScopes = useMemo(() => {
+    const eligible = new Set(data.nodes.filter(node => node.subject === subject).map(node => node.id));
+    const questionNodes = new Map(data.questions.map(q => [q.id, q.nodeId]));
+    return data.packs.flatMap(pack => {
+      const ids = new Set(pack.nodeIds ?? []);
+      for (const question of pack.questionIds ?? []) {
+        const node = questionNodes.get(question);
+        if (node) ids.add(node);
+      }
+      const scope = [...ids].filter(id => eligible.has(id));
+      return scope.length ? [{ id: pack.id, title: pack.title, scope }] : [];
+    });
+  }, [data.nodes, data.questions, data.packs, subject]);
   const groups = useMemo(() => {
     const map = new Map<string, typeof nodes>();
     for (const n of nodes) {
@@ -89,6 +102,17 @@ export default function ExamScopePicker({
           ? tr("common:已选 {{v0}} 个知识点",{v0:(value.length)})
           : tr("common:全学科范围 · 共 {{v0}} 个知识点",{v0:(nodes.length)})}
       </p>
+      {!!packScopes.length && (
+        <label>{tr('dashboard:sprint.scopePack')}
+          <select value="" onChange={e => {
+            const pack = packScopes.find(item => item.id === e.target.value);
+            if (pack) onChange(pack.scope);
+          }}>
+            <option value="">{tr('dashboard:sprint.chooseScopePack')}</option>
+            {packScopes.map(pack => <option key={pack.id} value={pack.id}>{pack.title} · {pack.scope.length}</option>)}
+          </select>
+        </label>
+      )}
       {!!templates.length && (
         <label>{tr("results:常用与最近范围")}<select
             aria-label={tr("results:应用范围模板")}

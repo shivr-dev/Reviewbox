@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {fixture,schoolExam,attempt} from './study-plan-fixtures';
-import {planExamSprint,replanExamSprint,sprintCoverage,sprintPhaseId,sprintSummary,sprintTimeLeft,type ExamSprint} from '../lib/exam-sprint';
+import {buildLastLook,planExamSprint,replanExamSprint,sprintCoverage,sprintPhaseId,sprintReviewValue,sprintSummary,sprintTimeLeft,type ExamSprint} from '../lib/exam-sprint';
 import {startExamSprint,updateExamSprint} from '../lib/exam-sprint-client';
 import {checkInSettings,learningProfile,recommendStudyMode,type CheckInDraft} from '../lib/learning-check-in';
 import {saveLearningCheckIn} from '../lib/learning-check-in-client';
@@ -47,6 +47,55 @@ test('short sessions preserve scope, prerequisite order and independent checking
   assert.ok(practices.ids.every(id=>d.questions.find(q=>q.id===id)?.nodeId===d.nodes[2].id));
   assert.ok(!remedial.phases.some(p=>p.kind==='check'));
   assert.equal(planExamSprint({...d,questions:[]},exam,10,'review',undefined,now),null);
+});
+
+test('exam usage persists separately from interaction mode and starts with a school-length sprint', () => {
+  const data = fixture();
+  const profile = {...learningProfile(data), usage:'exam' as const, mode:'manual' as const, minutes:90};
+  const saved = checkInSettings(data, profile, new Date(now).toISOString());
+  assert.equal(saved.learningProfile?.usage, 'exam');
+  assert.equal(saved.studyMode, 'manual');
+  assert.equal(saved.sprintPreferences?.minutes, 30);
+  assert.equal(saved.dailyMinutes, 90);
+});
+
+test('review value favors recoverable points per minute over a long, low-weight weak topic', () => {
+  const valuable = {examWeight:.9, mastery:.55, recentMiss:true, difficulty:2, seconds:120};
+  const timeSink = {examWeight:.4, mastery:.2, recentMiss:true, difficulty:5, seconds:900};
+  assert.ok(sprintReviewValue(valuable) > sprintReviewValue(timeSink));
+  assert.ok(sprintReviewValue({...valuable, mastery:.92, recentMiss:false}) < sprintReviewValue(valuable));
+  assert.ok(sprintReviewValue({...valuable, recentMiss:false, feedback:.1}) > sprintReviewValue({...valuable, recentMiss:false}));
+});
+
+test('Last Look uses scoped source material and the latest valid outcome', () => {
+  const data = fixture();
+  data.nodes[0].description = 'Recall the original notes';
+  data.questions[1].memoryFamily = 'formula';
+  data.events = [attempt(data, 0, now - 1500, {outcome:'wrong', score:0}),
+    attempt(data, 2, now - 1200, {outcome:'wrong', score:0}), attempt(data, 2, now - 1000),
+    attempt(data, 8, now - 3000, {outcome:'wrong', score:0})];
+  const cards = buildLastLook(data, [data.nodes[0].id], 3, now);
+  assert.deepEqual(cards.map(card => card.kind), ['miss', 'formula', 'topic']);
+  assert.equal(cards[0].text, data.questions[0].explanation);
+  assert.equal(cards[1].text, data.questions[1].answer);
+  assert.equal(cards[2].text, data.nodes[0].description);
+});
+
+test('adjusting remaining sprint time retains the current group, elapsed time and timer lease', async () => {
+  await switchAccount('learning4-sprint-rebudget');
+  const ns = currentNamespace(), data = fixture(), exam = schoolExam(data, now);
+  for (const node of data.nodes) await put('node', node);
+  for (const question of data.questions) await put('question', question);
+  await put('exam', exam);
+  const planned = await startExamSprint(exam.id, 90, 'review', undefined, ns);
+  const active = await updateExamSprint(planned.id, 'tab-a', 'resume', 0, ns, now);
+  await assert.rejects(() => updateExamSprint(planned.id, 'tab-b', {remainingMinutes:30}, 0, ns, now + 1000), /active/);
+  const revised = await updateExamSprint(planned.id, 'tab-a', {remainingMinutes:30}, 0, ns, now + 5000);
+  assert.deepEqual(revised.phases[0], active.phases[0]);
+  assert.equal(revised.budgetUsedMs, 5000);
+  assert.equal(sprintTimeLeft(revised, now + 5000), 30 * 60_000);
+  assert.equal(revised.timerOwner, 'tab-a');
+  assert.equal(sprintPhaseId(revised), sprintPhaseId(active));
 });
 
 test('exam-eve sprint reprioritizes variants, retests the same day and preserves completed group IDs', () => {
@@ -106,7 +155,7 @@ test('Check-in draft survives and finishing twice retains grades, configuration 
   const exam=schoolExam(d,now);
   const existing={...d.settings,name:'Existing learner',examGpa:{...DEFAULT_GPA,scale:5},unrelated:'keep'};
   await put('setting',existing,'settings');
-  const profile={...learningProfile(d),stage:'high' as const, goals:['exam' as const],priorities:['math' as const],subjects:['math' as const,'english' as const],minutes:30,mode:'auto' as const};
+  const profile={...learningProfile(d),stage:'high' as const, usage:'exam' as const,priorities:['math' as const],subjects:['math' as const,'english' as const],minutes:30,mode:'auto' as const};
   const draft:CheckInDraft={step:'goals',profile,examKey:'check-in-exam:stable',exam:{...exam,scoreReminder:false}};
   await saveLearningCheckIn(draft);
   assert.equal((await loadData()).settings.learningCheckIn?.examKey,draft.examKey);

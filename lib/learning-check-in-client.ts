@@ -1,4 +1,4 @@
-import { checkInSettings, type CheckInDraft } from './learning-check-in';
+import { checkInSettings, hasExamGoal, type CheckInDraft } from './learning-check-in';
 import { validateExamDetails } from './exam-schedule';
 import { projectRecords } from './record-projection';
 import { assertWritable, currentNamespace, database } from './store';
@@ -41,7 +41,7 @@ export async function saveLearningCheckIn(
       await queue.put(value);
     }
     let exam: Exam | undefined;
-    if (options.complete && draft.exam && draft.profile.goals.includes('exam')) {
+    if (options.complete && draft.exam && hasExamGoal(draft.profile)) {
       exam = data.exams.find(e => e.id === draft.examKey ||
         (e.subject === draft.exam!.subject && e.title === draft.exam!.title.trim() && e.date === draft.exam!.date));
       if (!exam) {

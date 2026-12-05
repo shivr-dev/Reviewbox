@@ -192,6 +192,23 @@
 .sprint-review-sheet li > strong {display: block; margin-bottom: .35rem;}
 .sprint-review-check {background: var(--rb-wash); padding: .65rem .8rem; border-radius: var(--rb-radius-control); margin-top: .65rem;}
 .sprint-review-check > span {display: block; font-weight: 700; color: var(--rb-violet); margin-bottom: .3rem;}
+.last-look {max-width: 59rem;}
+.last-look-times {grid-template-columns: repeat(4, auto);}
+.last-look-times button {padding-inline: .65rem;}
+.last-look-list {list-style: none; padding: 0;}
+.last-look-list li {
+  display: grid; grid-template-columns: minmax(5.25rem, .23fr) minmax(0, 1fr);
+  gap: .5rem 1rem; padding-block: 1.15rem; border-block-end: 1px solid var(--learning-line);
+}
+.last-look-list li > .sprint-kicker {align-self: start; padding-top: .25rem;}
+.last-look-list h2 {font-size: 1.2rem; margin-bottom: .35rem;}
+.last-look-note {overflow-x: auto; background: var(--rb-wash); padding: .65rem .8rem; border-radius: var(--rb-radius-control); margin-top: .55rem;}
+.sprint-budget-times {grid-template-columns: repeat(3, minmax(0, 1fr));}
+.sprint-budget-part {border-top: 1px solid var(--rb-stroke); padding-top: .7rem; margin-top: .5rem;}
+.sprint-budget-part h3 {font-size: .95rem; margin-bottom: .5rem;}
+@media (max-width: 520px) {
+  .last-look-list li {grid-template-columns: minmax(0, 1fr);}
+}
 @media (max-width: 730px) {
   .sprint-workbench {grid-template-columns: minmax(0, 1fr);}
   .sprint-masthead h1 {font-size: clamp(2.15rem, 9vw, 3.5rem);}
