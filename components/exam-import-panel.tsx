@@ -1,6 +1,7 @@
 'use client';
 import {tr} from '@/lib/i18n';
 import { useRef, useState } from 'react';
+import { Upload } from 'lucide-react';
 import ImportTemplates from './import-templates';
 import { useReview } from './review-context';
 import {
@@ -19,11 +20,13 @@ import { MAP_TYPES } from '@/lib/map-model';
 export default function ExamImportPanel({
   exam,
   onImported,
+  onBusyChange,
   mapSection = 'Reading',
   grade = 8,
 }: {
   exam: ExamKind;
   onImported: (paper: ExamPaper) => void;
+  onBusyChange?: (busy:boolean) => void;
   mapSection?: 'Reading' | 'Language Usage';
   grade?: number;
 }) {
@@ -55,13 +58,23 @@ export default function ExamImportPanel({
     [skill, setSkill] = useState('');
   const [detType,setDetType]=useState('det_read_select'),[detFields,setDetFields]=useState('{}'),[detAudio,setDetAudio]=useState(''),[detWord,setDetWord]=useState('');
   const namespace = useRef(currentNamespace());
+  const pending=useRef(false);
+  function setWorking(value:boolean){
+    pending.current=value;
+    setBusy(value);
+    onBusyChange?.(value);
+  }
   async function inspect(work: () => Promise<ExamImport>) {
-    setBusy(true);
+    if(pending.current)return;
+    const account=currentNamespace();
+    setWorking(true);
     setError('');
     setPreview(null);
     try {
-      setPreview(await work());
-      namespace.current = currentNamespace();
+      const checked=await work();
+      if(account!==currentNamespace())return;
+      namespace.current=account;
+      setPreview(checked);
     } catch (e) {
       setError(
         e && typeof e === 'object' && 'issues' in e
@@ -71,7 +84,7 @@ export default function ExamImportPanel({
             : '导入内容无法识别。',
       );
     } finally {
-      setBusy(false);
+      setWorking(false);
     }
   }
   function addQuestion() {
@@ -172,20 +185,18 @@ export default function ExamImportPanel({
     };
   }
   return (
-    <details className="exam-import panel">
-      <summary>{tr("library:导入试卷 · 手动 / 智能识别")}</summary>
-      <p className="muted">{tr("library:支持 JSON、带音频的试卷 ZIP 或编号选择题文本。先检查内容，再保存为私人试卷；不会调用 AI 重新生成。")}</p>
-      <div className="button-row">
+    <section className="exam-import exam-import-workspace" aria-label={tr("results:simulationDesk.import")}>
+      <div className="exam-import-toolbar" role="group" aria-label={tr('library:导入试卷 · 手动 / 智能识别')}>
         <button
-          className={mode === 'smart' ? 'primary' : 'secondary'}
+          type="button" className="quiet" aria-pressed={mode==='smart'} disabled={busy}
           onClick={() => setMode('smart')}
         >{tr("library:智能导入")}</button>
         <button
-          className={mode === 'manual' ? 'primary' : 'secondary'}
+          type="button" className="quiet" aria-pressed={mode==='manual'} disabled={busy}
           onClick={() => setMode('manual')}
         >{tr("library:手动录入")}</button>
         <button
-          className="quiet"
+          type="button" className="quiet exam-import-copy" disabled={busy}
           onClick={async () => {
             try {
               await navigator.clipboard.writeText(EXAM_IMPORT_SKILL);
@@ -198,45 +209,46 @@ export default function ExamImportPanel({
         >{tr("library:复制考试包 Skill")}</button>
       </div>
       {mode === 'smart' ? (
-        <>
-          <ImportTemplates
+        <div className="exam-import-intake exam-import-mode">
+          <label className="exam-import-file">
+            <input type="file" className="sr-only" accept=".json,.zip" disabled={busy}
+              onChange={event=>{
+                const file=event.target.files?.[0];
+                if(file)void inspect(()=>readExamFile(file));
+                event.target.value='';
+              }}/>
+            <Upload size={23} aria-hidden="true"/>
+            <strong>{tr('library:试卷文件')}</strong>
+            <span>JSON · ZIP</span>
+          </label>
+          <div className="exam-import-paste">
+            <label className="field">{tr("library:粘贴完整试卷或题目")}<textarea
+              rows={7}
+              value={source}
+              onChange={(e) => setSource(e.target.value)}
+              placeholder={
+                tr("library:1. Question\nA. First choice\nB. Second choice\n答案：A\n解析：Explanation")
+              }
+            /></label>
+            <ImportTemplates
             exam
             map={exam === 'MAP'}
             det={exam === 'DET'}
             mapSection={mapSection}
             grade={grade}
             onUse={setSource}
-          />
-          <label className="field">{tr("library:试卷文件")}<input
-              type="file"
-              accept=".json,.zip"
-              disabled={busy}
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) void inspect(() => readExamFile(f));
-                e.target.value = '';
-              }}
             />
-          </label>
-          <label className="field">{tr("library:粘贴完整试卷或题目")}<textarea
-              rows={8}
-              value={source}
-              onChange={(e) => setSource(e.target.value)}
-              placeholder={
-                tr("library:1. Question\nA. First choice\nB. Second choice\n答案：A\n解析：Explanation")
-              }
-            />
-          </label>
-          <button
-            className="secondary"
+            <button
+            type="button" className="primary"
             disabled={busy || !source.trim()}
             onClick={() =>
               void inspect(() => smartExamText(source, exam, mapSection, grade))
             }
-          >{tr("library:识别并预览")}</button>
-        </>
+            >{tr("library:识别并预览")}</button>
+          </div>
+        </div>
       ) : (
-        <>
+        <div className="exam-import-mode">
           <div className="exam-form-grid">
             <label className="field">{tr("library:试卷名称")}<input value={title} onChange={(e) => setTitle(e.target.value)} />
             </label>
@@ -396,7 +408,7 @@ export default function ExamImportPanel({
             >{tr("library:预览整卷")}</button>
           </div>
           <p className="muted">{tr("library:已完成")}{sections.length}{tr("library:个部分；当前部分")}{items.length}{tr("library:题。")}</p>
-        </>
+        </div>
       )}
       {error && (
         <p role="alert" className="import-error">
@@ -418,22 +430,24 @@ export default function ExamImportPanel({
             className="primary"
             disabled={busy}
             onClick={async () => {
-              setBusy(true);
+              if(pending.current)return;
+              setWorking(true);
               try {
                 await installExamImport(preview, namespace.current);
                 await refresh();
+                if(namespace.current!==currentNamespace())return;
                 onImported(preview.paper);
                 setPreview(null);
                 notify(tr("library:私人试卷已保存，可以直接开始。"));
               } catch (e) {
                 setError(e instanceof Error ? e.message : '保存失败');
               } finally {
-                setBusy(false);
+                setWorking(false);
               }
             }}
           >{tr("library:保存试卷")}</button>
         </div>
       )}
-    </details>
+    </section>
   );
 }
