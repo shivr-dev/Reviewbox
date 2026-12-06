@@ -4,10 +4,12 @@ import { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createRequire } from 'node:module';
 import ExamSchedule from '../components/exam-schedule';
+import ExamSprintView from '../components/exam-sprint-view';
 import AutoPracticeStart from '../components/auto-practice-start';
 import { ReviewContext } from '../components/review-context';
 import { fixture, schoolExam } from './study-plan-fixtures';
 import { loadData, put, switchAccount } from '../lib/store';
+import type { ExamSprint } from '../lib/exam-sprint';
 const { JSDOM } = createRequire(import.meta.url)('jsdom');
 async function browserTest(
   run: (dom: any, root: ReturnType<typeof createRoot>) => Promise<void>,
@@ -183,6 +185,38 @@ test('exam UI edits real records, selects chapters, separates cancellation from 
     }
   });
 });
+test('an ordinary sprint phase can reopen without a saved assessment', async () => {
+  await browserTest(async (_dom, root) => {
+    const data = fixture();
+    const exam = schoolExam(data, Date.now(), 1);
+    const sprint: ExamSprint = {
+      id: 'exam-sprint:ui-regression',
+      kind: 'exam-sprint',
+      examId: exam.id,
+      examTitle: exam.title,
+      subject: exam.subject,
+      scope: exam.scope,
+      goal: 'review',
+      minutes: 30,
+      phases: [{ kind: 'practice', seconds: 120, ids: [data.questions[0].id] }],
+      status: 'paused',
+      startedAt: new Date().toISOString(),
+      phase: 0,
+      budgetUsedMs: 60_000,
+    };
+    data.exams = [exam];
+    data.jobs = [sprint];
+    await act(async () => root.render(
+      <ReviewContext.Provider value={{ data, subject: sprint.id } as any}>
+        <ExamSprintView />
+      </ReviewContext.Provider>,
+    ));
+    const room = document.querySelector('.sprint-focus-room');
+    assert.ok(room);
+    assert.match(room.textContent!, /继续复习/);
+  });
+});
+
 test('Auto requires an explicit preference, offers a five-second opt-out, never starts tests, and starts ordinary practice only once', async (t) => {
   await browserTest(async (dom, root) => {
     const data = fixture();

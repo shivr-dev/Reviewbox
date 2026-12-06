@@ -366,15 +366,17 @@ function SprintRoom({ initial }: { initial: ExamSprint }) {
   const exam = data.exams.find(e=>e.id===sprint.examId);
   const managed = !!exam?.scopeRule || !!subjectCurriculum(data,sprint.subject);
   const phaseId = sprintPhaseId(sprint);
-  const formal = phase?.kind==='check' && data.jobs?.find(j=>j.id==='assessment:'+phaseId&&j.kind==='assessment'&&j.session);
-  const admission = managed && !formal && createLearningEligibility(data, phase?.prerequisite ?
+  const formalSession = phase?.kind === 'check'
+    ? data.jobs?.find(j => j.id === 'assessment:' + phaseId && j.kind === 'assessment')?.session
+    : undefined;
+  const admission = managed && !formalSession && createLearningEligibility(data, phase?.prerequisite ?
     {mode:'prerequisite',exam,dependentId:phase.prerequisite.dependentId,sessionId:phase.prerequisite.evidenceSessionId} :
     {mode:'sprint', exam});
   const questions = useMemo(
     () => new Map([...data.questions, ...(data.practiceVariants ?? [])].map((q) => [q.id, q])),
     [data.questions, data.practiceVariants],
   );
-  const items: QueueItem[] = formal?.session.items ?? (
+  const items: QueueItem[] = formalSession?.items ?? (
     phase?.kind === 'recall' ? [] : (phase?.ids ?? [])
   ).flatMap((id) => {
     const question = questions.get(id);
