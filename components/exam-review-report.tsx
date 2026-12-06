@@ -11,6 +11,8 @@ import {EXAM_REVIEW_CAUSES, saveExamReview} from '@/lib/exam-outcome-client';
 import {currentNamespace} from '@/lib/store';
 import type {Exam} from '@/lib/model';
 import {useReview} from './review-context';
+import { curriculumText } from './curriculum-workspace';
+import { eligibleExamNodes } from '@/lib/learning-eligibility';
 import SprintEvidencePanel from './sprint-evidence-panel';
 
 const t=(key:string,values?:Record<string,unknown>)=>tr('dashboard:examReview.'+key,values);
@@ -25,6 +27,7 @@ export default function ExamReviewReport({id}:{id:string}) {
 function ReviewReport({exam,refresh}:{exam:Exam;refresh:()=>Promise<void>}) {
   const {data,navigate}=useReview();
   const [editing,setEditing]=useState(!exam.review);
+  const [phaseChoice,setPhaseChoice]=useState(false);
   const [form,setForm]=useState<Omit<Review,'updatedAt'>>(exam.review??{
     expectation:'',causes:[],nodeIds:[],followUp:false,
   });
@@ -39,7 +42,9 @@ function ReviewReport({exam,refresh}:{exam:Exam;refresh:()=>Promise<void>}) {
   const practice= sprints.reduce((sum,s)=>sum+s.budgetUsedMs,0);
   const effective=summaries.reduce((sum,s)=>sum+s.effectiveMs,0);
   const percent=validResult(exam.result)?100*exam.result.score/exam.result.maxScore:null;
-  const nodes=data.nodes.filter(n=>n.subject===exam.subject&&(!exam.scope.length||exam.scope.includes(n.id)));
+  const effectiveScope = new Set(exam.scopeAtResult ?? sprints.flatMap(s=>s.scope));
+  const nodes = exam.scopeAtResult || effectiveScope.size ? data.nodes.filter(n=>n.subject===exam.subject&&effectiveScope.has(n.id)) :
+    eligibleExamNodes(data,{...exam,result:undefined,date:undefined});
   const suggestions=exam.review?.followUp?exam.review.causes:[];
   const comparisons=examStrategyEvidence(data,exam.subject);
   const change=(amount:number)=>formatNumber(amount*100,{signDisplay:'exceptZero',maximumFractionDigits:1});
@@ -66,6 +71,16 @@ function ReviewReport({exam,refresh}:{exam:Exam;refresh:()=>Promise<void>}) {
       <div><dt>{t('effective')}</dt><dd>{t('minutes',{minutes:formatNumber(effective/60000,{maximumFractionDigits:1})})}</dd></div>
     </dl>
     {percent!==null&&<p>{t(percent>=exam.target?'targetMet':'targetBelow')}</p>}
+    {percent!==null&&<section className="check-in-subsection">
+      {phaseChoice ? <div className="button-row" role="group" aria-label={curriculumText('afterExam')}>
+        <button type="button" className="secondary" onClick={()=>navigate('subjects',exam.subject,'curriculum-end')}>{curriculumText('stopOld')}</button>
+        <button type="button" className="secondary" onClick={()=>navigate('subjects',exam.subject,'curriculum-keep')}>{curriculumText('keepSome')}</button>
+        <button type="button" className="secondary" onClick={()=>navigate('subjects',exam.subject,'curriculum-cumulative')}>{curriculumText('continueCumulative')}</button>
+        <button type="button" className="quiet" onClick={()=>setPhaseChoice(false)}>{curriculumText('later')}</button>
+      </div> : <button type="button" className="secondary" onClick={()=>setPhaseChoice(true)}>
+        {curriculumText('afterExam')}<ArrowRight size={16}/>
+      </button>}
+    </section>}
     {evaluated && <SprintEvidencePanel sprint={evaluated}/>}
     <section className="check-in-subsection">
       <h3>{t('strategies.title')}</h3>

@@ -1,3 +1,4 @@
+import { createLearningEligibility } from './learning-eligibility';
 import {SUBJECTS,subjectName,type StudyData,type Pack,type LocalRecord} from './model';
 
 /** Metadata is synced independently of question downloads, so the watch can browse all installed packs. */
@@ -35,12 +36,13 @@ export function watchDownloadRequest(pack:Pack) {
 export function buildWatchPackage(data:StudyData,subject:string,scope:string[]=[],now=Date.now()):Pack {
   if(!SUBJECTS.some(s=>s.id===subject))throw new Error('请选择有效学科');
   if(!Array.isArray(scope)||scope.some(id=>!data.nodes.some(n=>n.id===id&&n.subject===subject)))throw new Error('学习包知识点范围无效');
-  const selected=new Set(scope.length?scope:data.nodes.filter(n=>n.subject===subject).map(n=>n.id));
+  const eligibility=createLearningEligibility(data,{mode:'practice',now});
+  const selected=new Set(data.nodes.filter(n=>n.subject===subject&&(!scope.length||scope.includes(n.id))&&eligibility.node(n).allowed).map(n=>n.id));
   const visit=(id:string)=>{const node=data.nodes.find(n=>n.id===id&&n.subject===subject);if(!node)return;for(const p of [...node.prerequisites,...(node.dependencies??[]).filter(d=>d.kind==='requires'&&(d.weight??.8)>=.8).map(d=>d.nodeId)])if(!selected.has(p)){selected.add(p);visit(p);}};
   [...selected].forEach(visit);
   const knowledge=data.nodes.filter(n=>n.subject===subject&&selected.has(n.id));
   const ids=new Set(knowledge.map(n=>n.id));
-  const questions=data.questions.filter(q=>q.subject===subject&&ids.has(q.nodeId)&&q.verified&&q.reviewStatus!=='paused'&&(!q.expiresAt||Date.parse(q.expiresAt)>now));
+  const questions=data.questions.filter(q=>q.subject===subject&&ids.has(q.nodeId)&&q.verified&&eligibility.question(q).allowed);
   if(!questions.length)throw new Error('此范围尚无通过核验的可用题目，请先导入或核验题目');
   return {schemaVersion:1,manifest:{id:'watch-pack-'+subject,title:subjectName(subject)+' · 手表学习包',subject,version:new Date(now).toISOString(),description:'所选学科内容与必要前置知识；不含个人作答和成绩',changelog:'从个人资料库打包',compatibility:'Review 1.x / Watch 1'},knowledge,questions};
 }

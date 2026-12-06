@@ -74,6 +74,27 @@
 }
 :root .rb-subject-overview-heading h2 { margin: 0; color: var(--rb-ink); font: 700 clamp(1.28rem, 2.4vw, 1.8rem)/1.25 var(--font-display); }
 .rb-subject-overview-heading p { margin-block-start: 5px; color: var(--rb-muted); font-size: .85rem; }
+.rb-subject-identity { min-width: 0; }
+.rb-subject-title-line, .rb-subject-meta {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 4px 11px;
+}
+:root .rb-subject-overview-heading .rb-subject-meta { margin: 4px 0 0; overflow-wrap: anywhere; }
+.rb-subject-meta span + span::before {
+  content: ''; display: inline-block; vertical-align: middle; width: 3px; height: 3px;
+  margin-inline-end: 9px; border-radius: 50%; background: var(--rb-stroke-strong);
+}
+:root .rb-subject-overview .rb-subject-curriculum-link {
+  display: inline-flex; align-items: center; justify-content: space-between; gap: 5px;
+  min-width: 0; max-width: 100%; min-height: 32px; padding: 4px 8px;
+  border: 1px solid transparent; border-radius: var(--rb-radius-control);
+  color: var(--rb-violet); text-align: start; white-space: normal;
+  overflow-wrap: anywhere; font: 650 .8rem/1.25 var(--font-body);
+}
+:root .rb-subject-overview .rb-subject-curriculum-link[data-current] {
+  border-color: var(--rb-stroke); background: var(--rb-wash);
+}
+:root .rb-subject-overview .rb-subject-curriculum-link:hover { border-color: var(--rb-stroke-strong); }
+.rb-subject-curriculum-link svg { flex: none; }
 .rb-subject-overview-heading > button, .rb-subject-volume > button, .rb-subject-volume-actions > button {
   display: inline-flex; align-items: center; justify-content: flex-start; gap: 8px; min-height: 42px;
   color: var(--rb-violet); font-weight: 650; white-space: normal; text-align: start;

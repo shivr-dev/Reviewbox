@@ -21,6 +21,8 @@ export { default as ExamSchedule } from './exam-schedule';
 import { ArrowRight, BarChart3, BookOpen, CalendarDays, ClipboardList, FolderOpen, GraduationCap, LibraryBig, ListChecks, Network } from 'lucide-react';
 import SubjectIcon from './subject-icon';
 import SubjectOverview from './subject-overview';
+import CurriculumWorkspace, { curriculumText } from './curriculum-workspace';
+import { Choice } from './shared';
 
 const LearningPackStudio=lazy(()=>import('./learning-pack-studio'));
 const ExamPublishingStudio=lazy(()=>import('./exam-publishing-studio'));
@@ -47,8 +49,11 @@ export function ProductSubjects({
   const publicCatalog = ['discover', 'discover-pack', 'discover-publish'].includes(view);
   const active = libraryPage || publicCatalog || ['packs','pack','packs-devices','studio','publish','data','import'].includes(view) ? 'materials' : view;
   const switchSubject = (id: string) => navigate('subjects', id, view);
+  const subjectOptions = [{value:'all',label:tr('common:全部学科')},
+    ...SUBJECTS.map(item=>({value:item.id,label:subjectName(item.id)}))];
   const current = subjectSections.find(item => item.id === active);
-  const sectionLabel = current ? tr(current.label) : view === 'practice' ? tr('subjects:练习') : tr('library:资料库');
+  const curriculumView = ['curriculum','curriculum-end','curriculum-keep','curriculum-cumulative'].includes(view);
+  const sectionLabel = curriculumView ? curriculumText('title') : current ? tr(current.label) : view === 'practice' ? tr('subjects:练习') : tr('library:资料库');
   const loading = <p role="status" className="rb-subject-loading">{tr('common:加载中…')}</p>;
 
   return (
@@ -64,19 +69,15 @@ export function ProductSubjects({
             </button>
           ))}
           </nav>
-          {!inventory && !publicCatalog && view !== 'map' && <select className="rb-subject-switcher" aria-label={tr('common:学科')} value={selected} onChange={event => switchSubject(event.target.value)}>
-            <option value="all">{tr('common:全部学科')}</option>
-            {SUBJECTS.map(item => <option key={item.id} value={item.id}>{subjectName(item.id)}</option>)}
-          </select>}
+          {!inventory && !publicCatalog && view !== 'map' && <Choice className="rb-subject-switcher" popupClassName="rb-study-select-menu"
+            label={tr('common:学科')} value={selected} onChange={switchSubject} options={subjectOptions}/>}
         </header>}
         <div className={'rb-subject-layout' + (landing ? ' rb-subject-landing' : '')}>
           {landing && <aside className="rb-subject-index" aria-label={tr('common:学科')}>
-            <label className="rb-subject-picker">
-              <select aria-label={tr('common:学科')} value={selected} onChange={event => switchSubject(event.target.value)}>
-                <option value="all">{tr('common:全部学科')}</option>
-                {SUBJECTS.map(item => <option key={item.id} value={item.id}>{subjectName(item.id)}</option>)}
-              </select>
-            </label>
+            <div className="rb-subject-picker">
+              <Choice className="rb-subject-switcher" popupClassName="rb-study-select-menu"
+                label={tr('common:学科')} value={selected} onChange={switchSubject} options={subjectOptions}/>
+            </div>
             <nav aria-label={tr('common:全部学科')}>
               <button type="button" aria-current={selected === 'all' ? 'true' : undefined} onClick={() => switchSubject('all')}>
                 <LibraryBig size={19} aria-hidden="true" />{tr('common:全部学科')}
@@ -107,6 +108,8 @@ export function ProductSubjects({
                   </button>;
                 })}
               </div>
+            ) : curriculumView && discipline ? (
+              <CurriculumWorkspace subject={discipline.id} intent={view==='curriculum-end'?'end':view==='curriculum-keep'?'keep':view==='curriculum-cumulative'?'cumulative':undefined}/>
             ) : publicCatalog ? (
               <PublicPackLibrary key={selected} embedded />
             ) : view === 'studio' ? (

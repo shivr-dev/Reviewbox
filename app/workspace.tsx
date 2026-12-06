@@ -1,5 +1,6 @@
 'use client';
 
+import { createLearningEligibility, getLearningEligibility } from '@/lib/learning-eligibility';
 import {useTranslation} from 'react-i18next';
 import {ProductLocale} from '@/components/product-locale';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -107,7 +108,8 @@ export default function Workspace() {
       const sm = computeMastery(snapshot.nodes, snapshot.events);
       const namespaceAtStart = currentNamespace();
       const now = Date.now();
-      const ranked = snapshot.nodes
+      const admission = createLearningEligibility(snapshot,{mode:'variant',now});
+      const ranked = snapshot.nodes.filter(n=>admission.node(n).allowed)
         .flatMap((n) =>
           n.skills.map((sk) => {
             const state = sm[n.id + '::' + sk.id] ?? initial(n.id, sk.id);
@@ -143,6 +145,8 @@ export default function Workspace() {
             '正在准备今日练习 · ' + completed + '/' + candidates.length,
           );
           try {
+            const current = await loadData(namespaceAtStart);
+            if (!getLearningEligibility(current,t.n,{mode:'variant'}).allowed) continue;
             await generateVerified(
               t.n,
               t.sk,
@@ -273,18 +277,21 @@ export default function Workspace() {
         trace: import('@/lib/study-utility').DecisionTrace;
         actionId: string;
       },
+      scopeMode?: 'history',
     ) => {
-      items = items.filter((x) => x.question.reviewStatus !== 'paused');
+      const eligibility=createLearningEligibility(stateRef.current.data,{mode:scopeMode ?? (mode==='test'?'assessment':'practice')});
+      items = items.filter(({question}) => eligibility.question(question).allowed);
       if (!items.length) {
         notify('当前没有可用题目，请选择其他范围或导入内容');
         return;
       }
-      if (mode === 'review') items = weaveAutomaticVariants(stateRef.current.data, items);
+      if (mode === 'review' && !scopeMode) items = weaveAutomaticVariants(stateRef.current.data, items);
       const next = {
         id: uid(),
         items,
         mode,
         title,
+        scopeMode,
         ...(recommendation
           ? {
               recommendationId: recommendation.trace.id,

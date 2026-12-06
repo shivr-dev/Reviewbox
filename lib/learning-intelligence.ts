@@ -1,3 +1,4 @@
+import { eligibleQuestions } from './learning-eligibility';
 import {
   keyOf,
   type AnswerEvent,
@@ -307,7 +308,7 @@ export function verificationCandidate(
     return undefined;
   if (data.events.some((e) => e.learningEvidence?.verificationOf === event.id))
     return undefined;
-  return data.questions
+  return eligibleQuestions(data, data.questions, { mode: 'practice', now })
     .filter(
       (q) =>
         q.id !== source.id &&
@@ -600,7 +601,7 @@ export function transferCandidates(
 ) {
   const events = cleanEvents(data.events, now),
     ns = new Map(data.nodes.map((n) => [n.id, n]));
-  const sources = data.questions.filter((q) =>
+  const sources = eligibleQuestions(data, data.questions, { mode: 'practice', now }).filter((q) =>
     events.some(
       (e) =>
         e.questionId === q.id &&
@@ -740,7 +741,7 @@ export function pressureQuestions(
 ) {
   const events = cleanEvents(data.events, now),
     perSkill = new Map<string, number>();
-  return data.questions
+  return eligibleQuestions(data, data.questions, { mode: 'assessment', now })
     .filter(
       (q) =>
         objective(q) &&

@@ -1,5 +1,6 @@
 import { SUBJECTS, localDay, type Exam, type Node } from './model';
 import { validExamDate } from './exam-outcomes';
+import { examRegimes } from './learning-eligibility';
 
 /** Cancellation affects scheduling only. Historical results remain valid GPA evidence. */
 export { isExamScheduled } from './model';
@@ -9,6 +10,7 @@ export type ExamDetails = Pick<
   | 'subject'
   | 'date'
   | 'scope'
+  | 'scopeRule'
   | 'target'
   | 'dailyMinutes'
   | 'simulation'
@@ -38,6 +40,10 @@ export function validateExamDetails(
   )
     throw new Error('每日建议时间应为 5–180 分钟');
   const scope = [...new Set(input.scope)];
+  const rule = input.scopeRule;
+  if (rule && (!examRegimes.includes(rule.regime) ||
+    [...rule.included, ...rule.excluded].some(id => !nodes.some(n => n.subject === input.subject && n.id === id))))
+    throw new Error('curriculum.invalid');
   if (
     scope.some(
       (id) => !nodes.some((n) => n.id === id && n.subject === input.subject),
@@ -65,6 +71,8 @@ export function validateExamDetails(
     target: input.target,
     dailyMinutes: input.dailyMinutes,
     scope,
+    scopeRule: rule && { regime: rule.regime, included: [...new Set(rule.included)], excluded: [...new Set(rule.excluded)],
+      phaseIds: [...new Set(rule.phaseIds)] },
     simulation,
   };
 }

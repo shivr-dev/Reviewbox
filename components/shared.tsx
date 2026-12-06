@@ -16,12 +16,16 @@ export function Choice({
   options,
   label,
   name,
+  className,
+  popupClassName,
 }: {
   value: string;
   onChange: (v: string) => void;
   options: { value: string; label: string }[];
   label?: string;
   name?: string;
+  className?: string;
+  popupClassName?: string;
 }) {
   return (
     <Select
@@ -29,12 +33,12 @@ export function Choice({
       onValueChange={(v) => v !== null && onChange(v)}
       name={name}
     >
-      <SelectTrigger className="choice" aria-label={label ?? name}>
+      <SelectTrigger className={className ? 'choice '+className : 'choice'} aria-label={label ?? name}>
         <SelectValue>
           {options.find((o) => o.value === value)?.label ?? value}
         </SelectValue>
       </SelectTrigger>
-      <SelectContent>
+      <SelectContent className={popupClassName} alignItemWithTrigger={!popupClassName}>
         {options.map((o) => (
           <SelectItem key={o.value} value={o.value}>
             {o.label}

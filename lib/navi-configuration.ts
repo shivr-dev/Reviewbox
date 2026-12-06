@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { localDay, SUBJECTS, type StudyData } from './model';
 import { gpaConfig } from './exam-outcomes';
+import { eligibleExamNodes } from './learning-eligibility';
 
 const subject = z.enum([
   'chinese',
@@ -142,7 +143,10 @@ export function configurationContext(data: StudyData, text: string) {
         date: e.date,
         target: e.target,
         dailyMinutes: e.dailyMinutes,
-        scope: e.scope,
+        scope: e.scopeRule?.included ?? e.scope,
+        effectiveScope: eligibleExamNodes(data,e).slice(0,150).map(n=>n.id),
+        excluded: e.scopeRule?.excluded ?? [],
+        regime: e.scopeRule?.regime,
         scheduled: e.scheduleStatus !== 'cancelled',
       })),
     nodes: /范围|範圍|scope|topic|章节|章節/.test(text)

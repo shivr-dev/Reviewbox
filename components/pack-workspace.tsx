@@ -2,7 +2,7 @@
 import {NaviButton} from './navi-workspace';
 import NaviSourceWorkspace from './navi-source-workspace';
 import {subjectLabel as subjectName} from '@/lib/presentation';
-import {tr} from '@/lib/i18n';
+import {formatDate,tr} from '@/lib/i18n';
 import {ArrowLeft, ArrowRight, ChevronRight, Package, Upload} from 'lucide-react';
 import {useEffect,useState} from 'react';
 import {useReview} from './review-context';
@@ -19,6 +19,8 @@ import {packVersions} from '@/lib/pack-versions';
 import PackUpdateReview from './pack-update-review';
 import PublicPackLibrary from './public-pack-library';
 import WatchPackageCard from './watch-package-card';
+import { Choice } from './shared';
+import { eligibleQuestions } from '@/lib/learning-eligibility';
 export default function PackWorkspace({onImport,request=watchRequest,embedded=false}:{onImport:()=>void;request?:typeof watchRequest;embedded?:boolean}) {
   const {data,refresh,cloudUser,section,subject,navigate,start}=useReview();
   const selectedSubject=SUBJECTS.find(item=>item.id===subject)?.id??'all';
@@ -59,20 +61,29 @@ export default function PackWorkspace({onImport,request=watchRequest,embedded=fa
     const {publicId,installationId} = pack as Pack['manifest'] & {publicId?:string;installationId?:string};
     const versions = history.filter(entry => entry.packId === pack.id).sort((a,b) => b.at.localeCompare(a.at));
     const historyRows = versions.map(version => <div className="pack-history" key={version.id}>
-      <span>v{version.version} · {new Date(version.at).toLocaleDateString()}</span>
+      <span className="pack-history-meta"><strong>v{version.version}</strong><time dateTime={version.at}>{formatDate(version.at)}</time></span>
+      <div className="pack-history-actions">
       <button className="text-button" disabled={busy||version.incomplete} onClick={() => setCandidate(version.source)}>{tr('library:预览 / 回滚此版本')}</button>
       {installationId===version.id && <button className="text-button" disabled={busy} onClick={() => void act(async () => {
         await undoPackUpdate(version.id); await refresh();
       })}>{tr('library:撤销这次更新')}</button>}
+      </div>
     </div>);
     const versionTitle = tr('library:版本历史（') + versions.length + '）';
     const packQuestions = new Set(pack.questionIds ?? []);
-    const practice = data.questions.filter(q => packQuestions.has(q.id) && !q.examTask && reusable(q));
+    const practice = eligibleQuestions(data, data.questions, {mode:'practice'}).filter(q => packQuestions.has(q.id) && !q.examTask && reusable(q));
     return <NaviSourceWorkspace target={{type:'pack',id:pack.id}} subject={pack.subject}>
-      <NaviButton target={{type:'pack',id:pack.id}}/><p>{pack.description}</p>
-      {failures[pack.id] && <p role="alert" className="pack-error">{failures[pack.id]}{tr('library:。原版本已保留。')}</p>}
-      {pack.changelog && <p className="muted">{tr('library:更新记录：')}{pack.changelog}</p>}
-      <div className="button-row">
+      <div className={forPage?'rb-pack-detail-lead':undefined}>
+      <div className={forPage?'rb-pack-detail-story':undefined}>
+        {forPage&&<>
+          <p className="rb-pack-detail-meta">{subjectName(pack.subject)} · v{pack.version}</p>
+          <h2>{pack.title}</h2>
+        </>}
+        {pack.description&&<p className="rb-pack-description">{pack.description}</p>}
+        <NaviButton target={{type:'pack',id:pack.id}}/>
+        {failures[pack.id] && <p role="alert" className="pack-error">{failures[pack.id]}{tr('library:。原版本已保留。')}</p>}
+      </div>
+      <div className={forPage?'rb-pack-detail-actions':'button-row'}>
         {!!practice.length && <button className="primary" onClick={() => {
           const queue = buildQueue({...data, questions:practice}, {practice:true, limit:12});
           start(queue.length ? queue : practice.slice(0, 12).map(question =>
@@ -87,8 +98,15 @@ export default function PackWorkspace({onImport,request=watchRequest,embedded=fa
         <button className="secondary" disabled={busy} onClick={() => void act(async () => downloadPack(installedWatchPackage(data,pack.id)))}>{tr('library:导出此包')}</button>
         <button className="text-button danger" disabled={busy} onClick={() => void act(async () => setRemoval(await inspectPackRemoval(pack.id)))}>{tr('library:移除学习包')}</button>
       </div>
-      {versions.length > 0 && (forPage ? <section><h3>{versionTitle}</h3>{historyRows}</section>
-        : <details><summary>{versionTitle}</summary>{historyRows}</details>)}
+      </div>
+      {forPage ? (versions.length>0||!!pack.changelog)&&<section className="rb-pack-versions">
+        <h3>{versions.length?versionTitle:tr('library:更新记录：')}</h3>
+        {pack.changelog&&<p>{pack.changelog}</p>}
+        {historyRows}
+      </section> : <>
+        {pack.changelog&&<p className="muted">{tr('library:更新记录：')}{pack.changelog}</p>}
+        {!!versions.length&&<details><summary>{versionTitle}</summary>{historyRows}</details>}
+      </>}
     </NaviSourceWorkspace>;
   }
   return <section className={'pack-workspace' + (embedded ? ' rb-pack-workbench' : '')}>
@@ -106,11 +124,10 @@ export default function PackWorkspace({onImport,request=watchRequest,embedded=fa
     <Dialog open={!!removal} onOpenChange={open=>{if(!open&&!busy)setRemoval(null);}}><DialogContent><DialogTitle>{tr("library:移除学习包")}</DialogTitle><DialogDescription>{tr("library:只移除此包独有的学习内容。历史作答、成绩、个人笔记和版本历史会保留。")}</DialogDescription>{removal&&<><h3>{removal.manifest.payload.title} · v{removal.manifest.payload.version}</h3><dl className="pack-removal-counts"><dt>{tr("library:移出题库")}</dt><dd>{removal.questions.length}{tr("library:题")}</dd><dt>{tr("library:移除独有知识点 / 资料")}</dt><dd>{removal.nodes.length} / {removal.materials.length}</dd><dt>{tr("library:保留共享题目")}</dt><dd>{removal.sharedQuestionCount}{tr("library:题")}</dd><dt>{tr("library:保留历史作答")}</dt><dd>{removal.eventCount}{tr("library:条")}</dd><dt>{tr("library:保留关联课程")}</dt><dd>{removal.courses.length}{tr("library:门")}</dd></dl><p>{tr("library:此包独有题目将退出后续练习和未完成任务。其他设备联网同步后也会移除。")}</p>{error&&<p role="alert">{error}</p>}<div className="button-row"><button className="secondary" disabled={busy} onClick={()=>setRemoval(null)}>{tr("library:取消")}</button><button className="destructive" disabled={busy} onClick={()=>void act(async()=>{const id=await removeInstalledPack(removal);setRemoved(id);setRemoval(null);await refresh();})}>{busy?tr("library:正在移除…"):tr("library:确认移除")}</button></div></>}</DialogContent></Dialog>
     {candidate?<PackUpdateReview pack={candidate} onCancel={()=>setCandidate(null)} onDone={()=>setCandidate(null)}/>:detail ? (
       opened ? <article className="rb-pack-detail">
-        <h2>{opened.title}</h2><p>v{opened.version} · {subjectName(opened.subject)}</p>
         {packContents(opened,true)}
       </article> : <p role="status">{tr('library:packNotFound')}</p>
     ):view==='discover'?<PublicPackLibrary request={request}/>:view==='devices'?<WatchPackageCard request={request}/>:<>
-      {all.length > 0 && <div className="pack-toolbar"><input aria-label={tr("library:搜索学习包")} placeholder={tr("library:搜索我的学习包")} value={search} onChange={e=>{setSearch(e.target.value);setPage(0);}}/><select aria-label={tr("library:筛选学科")} value={filter} onChange={e=>{setFilter(e.target.value);setPage(0);}}><option value="all">{tr("library:全部学科")}</option>{[...new Set([selectedSubject,...all.map(p=>p.subject)])].filter(s=>s!=='all').map(s=><option key={s} value={s}>{subjectName(s)}</option>)}</select><select aria-label={tr("library:学习包排序")} value={sort} onChange={e=>{setSort(e.target.value);setPage(0);}}><option value="name">{tr("library:按名称")}</option><option value="version">{tr("library:按版本")}</option></select></div>}
+      {all.length > 0 && <div className="pack-toolbar"><input aria-label={tr("library:搜索学习包")} placeholder={tr("library:搜索我的学习包")} value={search} onChange={e=>{setSearch(e.target.value);setPage(0);}}/><Choice label={tr('library:筛选学科')} className="rb-pack-subject-switcher" popupClassName="rb-study-select-menu" value={filter} onChange={value=>{setFilter(value);setPage(0);}} options={[{value:'all',label:tr('library:全部学科')},...[...new Set([selectedSubject,...all.map(p=>p.subject)])].filter(s=>s!=='all').map(s=>({value:s,label:subjectName(s)}))]}/><select aria-label={tr("library:学习包排序")} value={sort} onChange={e=>{setSort(e.target.value);setPage(0);}}><option value="name">{tr("library:按名称")}</option><option value="version">{tr("library:按版本")}</option></select></div>}
       {!rows.length && <div className="pack-empty rb-pack-empty">
         <Package size={41} aria-hidden="true" />
         <h3>{all.length ? tr('library:没有匹配的学习包') : tr('library:你的学习包会出现在这里')}</h3>

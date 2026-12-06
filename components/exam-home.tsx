@@ -3,6 +3,7 @@
 import {ArrowRight, CalendarDays, Clock3, Target} from 'lucide-react';
 import {useTranslation} from 'react-i18next';
 import {tr, formatDate, formatNumber} from '@/lib/i18n';
+import {eligibleExamNodes} from '@/lib/learning-eligibility';
 import {localDay} from '@/lib/model';
 import {subjectLabel} from '@/lib/presentation';
 import {buildLastLook, planExamSprint, sprintJobs, sprintSummary, upcomingSchoolExams} from '@/lib/exam-sprint';
@@ -34,11 +35,11 @@ export default function ExamHome({planned, onLaunch, blocked = false}: {
   const inTimedAssessment=agenda.decisionTrace.candidates[0]?.constraint==='active-timed-assessment';
   const keepCurrent=inTimedAssessment ||
     (agenda.primary.kind==='resume' && !active && (!exam || days>(examFirst?7:1)));
-  const topics=exam?data.nodes.filter(n=>n.subject===exam.subject&&(!exam.scope.length||exam.scope.includes(n.id))):[];
+  const topics=exam?eligibleExamNodes(data,exam):[];
   const scope=topics.slice(0,3).map(n=>n.title).join(' · ');
   const activeForExam=active?.examId===exam?.id ? active : undefined;
   const lookNow=!!exam && days===0 && (!active || !!activeForExam) &&
-    buildLastLook(data,activeForExam?.scope??topics.map(n=>n.id),5).length>0;
+    buildLastLook(data,activeForExam?.scope??topics.map(n=>n.id),5,Date.now(),exam).length>0;
   const covered=new Set(sprints.filter(s=>s.examId===exam?.id).flatMap(s=>sprintSummary(data,s).nodeIds));
   const plan=exam&&!active?planExamSprint(data,exam,minutes,goal):null;
   const practice=plan?.phases.find(p=>p.kind!=='recall');

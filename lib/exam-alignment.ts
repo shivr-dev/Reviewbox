@@ -1,5 +1,6 @@
 import { reusable } from './learning-intelligence';
 import type { Exam, Node, Question, StudyData } from './model';
+import { eligibleQuestions } from './learning-eligibility';
 
 export const examSourceKinds = ['outline', 'paper', 'rubric'] as const;
 export type ExamSourceKind = typeof examSourceKinds[number];
@@ -49,7 +50,7 @@ export function analyseExamAlignment(data: StudyData, exam: Exam, sources: ExamS
   const nodes = data.nodes.filter(n => n.subject === exam.subject);
   const pack = data.packs.find(p => p.id === packId);
   const packIds = new Set(pack?.questionIds ?? []);
-  const bank = data.questions.filter(q => q.subject === exam.subject && !q.examTask && reusable(q, now) &&
+  const bank = eligibleQuestions(data,data.questions,{mode:'sprint',exam,now}).filter(q => q.subject === exam.subject && !q.examTask && reusable(q, now) &&
     (!packId || packIds.has(q.id)));
   const rows = new Map<string, {node: Node; skill?: string; method?: Method; sources:Set<ExamSourceKind>; example:string}>();
   const unmatched: {kind: ExamSourceKind; text: string}[] = [];

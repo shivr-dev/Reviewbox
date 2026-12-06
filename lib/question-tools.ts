@@ -1,3 +1,4 @@
+import { eligibleQuestions } from './learning-eligibility';
 import type { Question, StudyData } from './model';
 import { mapScore } from './map-model';
 import {matchingAnswer} from './matching';
@@ -18,14 +19,14 @@ export function wrongQuestions(data: StudyData) {
         latest.get(e.questionId)!.occurredAt < e.occurredAt)
     )
       latest.set(e.questionId, e);
-  return data.questions.filter((q) => {
+  return eligibleQuestions(data, data.questions, { mode: 'mistakes' }).filter((q) => {
     const e = latest.get(q.id);
     return q.reviewStatus !== 'paused' && e && e.score < 0.85;
   });
 }
 export function blindSpots(data: StudyData) {
   const wrong = new Set(wrongQuestions(data).map((q) => q.id));
-  return data.questions.filter(
+  return eligibleQuestions(data, data.questions, { mode: 'today' }).filter(
     (q) =>
       wrong.has(q.id) &&
       data.events

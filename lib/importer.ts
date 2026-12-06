@@ -205,6 +205,10 @@ export function validatePack(value: any): Pack {
       changelog: safeText.default(''),
       compatibility: z.string().max(200).default('Review 1.x'),
       catalog: catalogDeclaration.optional(),
+      curriculumSuggestion:z.object({
+        year:z.string().max(60).optional(),term:z.string().max(60).optional(),phase:z.string().max(100).optional(),
+        examTitle:z.string().max(100).optional(),containsHistory:z.boolean().optional(),
+      }).optional(),
       scoringPolicy: scoringPolicySchema.optional(),
     })
     .safeParse(value.manifest);

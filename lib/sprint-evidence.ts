@@ -1,3 +1,4 @@
+import { createLearningEligibility } from './learning-eligibility';
 import { ATTRIBUTE_NAMES, attributesFor, objective } from './learning-intelligence';
 import { localDay, type AnswerEvent, type Question, type QueueItem, type StudyData } from './model';
 import type { ExamSprint } from './exam-sprint';
@@ -120,6 +121,7 @@ export function sprintEvaluation(data: StudyData, sprint: ExamSprint, now = Date
 }
 
 export function sprintRetentionQuestions(data: StudyData, sprint: ExamSprint, now = Date.now()) {
+  const eligibility=createLearningEligibility(data,{mode:'assessment',now});
   if (sprint.status !== 'complete' || !sprint.endedAt || localDay(new Date(sprint.endedAt)) >= localDay(new Date(now))) return [];
   const {matched} = sprintEvaluation(data, sprint, now);
   const job = (data.jobs ?? []).find(j => j.id === 'assessment:' + delayedSprintId(sprint));
@@ -130,7 +132,7 @@ export function sprintRetentionQuestions(data: StudyData, sprint: ExamSprint, no
   } : data);
   return matched.flatMap(({pair}) => {
     const q = data.questions.find(q => q.id === pair.delayed?.id && q.version === pair.delayed.version);
-    return q && !nearby(q) && objective(q) && q.reviewStatus !== 'paused' &&
+    return q && eligibility.question(q).allowed && !nearby(q) && objective(q) && q.reviewStatus !== 'paused' &&
       (!q.expiresAt || Date.parse(q.expiresAt) > now) ? [q] : [];
   });
 }

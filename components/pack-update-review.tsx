@@ -2,6 +2,8 @@
 import {tr} from '@/lib/i18n';
 import { useEffect, useRef, useState } from 'react';
 import { trackProductEvent } from '@/lib/product-insights';
+import type { PackPlacement } from '@/lib/learning-eligibility';
+import ImportPlacementFields from './import-placement-fields';
 import type { Pack } from '@/lib/model';
 import { previewInstallPack, commitPackUpdate, setMeta } from '@/lib/store';
 import type { PackChoices } from '@/lib/pack-versions';
@@ -68,14 +70,17 @@ function changedLabels(before: any, after: any) {
 export default function PackUpdateReview({
   pack,
   onDone,
+  initialPlacement,
   onCancel,
 }: {
   pack: Pack;
+  initialPlacement?: PackPlacement;
   onDone: () => void;
   onCancel: () => void;
 }) {
   const { refresh, data } = useReview();
   const reviewLogged = useRef(false);
+  const [placement,setPlacement] = useState(initialPlacement);
   const [candidate, setCandidate] = useState(pack),
     [preview, setPreview] =
       useState<Awaited<ReturnType<typeof previewInstallPack>>>(),
@@ -123,7 +128,7 @@ export default function PackUpdateReview({
     setError('');
     let counts;
     try {
-      counts = await commitPackUpdate(preview, choices);
+      counts = await commitPackUpdate(preview, choices, placement);
       trackProductEvent('import_complete', 'subjects');
     } catch (e) {
       trackProductEvent('import_apply_error', 'subjects');
@@ -176,6 +181,7 @@ export default function PackUpdateReview({
           <strong>{candidate.manifest.version}</strong>
         </p>
       </header>
+      {!result && <ImportPlacementFields manifest={candidate.manifest} nodeIds={candidate.knowledge.map(n=>n.id)} value={placement} onChange={setPlacement}/>}
       {error && (
         <p role="alert" className="pack-error">
           {error}

@@ -38,6 +38,7 @@ export const LEARNING_IMPORT_SKILL = `# Reviewbox 学习包出题 Skill ${IMPORT
 
 ## 必须遵守
 - 顶层为 {schemaVersion:1,manifest:{id,title,version,subject,description,changelog,compatibility},knowledge:[],questions:[]}。compatibility 写 Reviewbox 2.x。
+- 可选 manifest.curriculumSuggestion 可声明 year、term、phase、examTitle 和 containsHistory。它仅作为待确认的教学归属建议。不要根据知识点标题猜测下一场考试范围，也不要指定用户的个人归档状态。
 - 正式版不会预装知识框架。包内必须提供题目所需的真实 knowledge、skills 与章节信息；不要引用示例或假定用户已有节点。prerequisites 只填写真实必要前置，relatedNodes 只填写有依据的关联，不能为了知识地图好看编造连线。chapter/unit/course 使用实际教学组织名称。
 - 连线题的左右 ID 是稳定身份，不是显示位置。重新排列 right 数组不得改 ID 或改变 answer 映射；更新学习包也必须保留同一项目的 ID。示例：right 从 [R1,R2] 变成 [R2,R1] 后，答案仍是 L1→R1、L2→R2。不要把答案保存成索引、字母或连线绘制顺序。
 - 系统界面语言与学习内容语言独立。按用户指定语言生成题目、原文、答案和解析；不要翻译 ID、Schema 字段名和评分枚举。不要输出个人记录、GPA、掌握度或后端参考池凭证。

@@ -1,3 +1,4 @@
+import { eligibleExamNodes } from './learning-eligibility';
 import type {StudyData,Mastery} from './model';
 import {naviContextSchema,naviContentVersion,type NaviContext} from './navi-context';
 
@@ -10,7 +11,7 @@ export function relatedNaviEvidence(data:StudyData,contexts:NaviContext[],consen
  const related=data.events.filter(e=>!e.voidedBy&&(questionIds.has(e.questionId)||nodeIds.has(e.nodeId))).sort((a,b)=>b.occurredAt.localeCompare(a.occurredAt)).slice(0,8);
  const attempts=related.map(e=>({id:e.id,questionId:e.questionId,questionVersion:e.matchingSnapshot?.questionVersion,at:e.occurredAt,answer:e.answer?.slice(0,2500),outcome:e.outcome,grade:e.grade,errorCause:e.errorCause,hintLevel:e.hintLevel,source:e.source}));
  const draft=live&&questionIds.has(live.questionId)?live:undefined;
- const exams=data.exams.filter(e=>e.scheduleStatus!=='cancelled'&&subjects.has(e.subject)&&(!e.scope.length||e.scope.some(id=>nodeIds.has(id)))).slice(0,3).map(e=>({id:e.id,title:e.title,date:e.date,target:e.target,result:e.result}));
+ const exams=data.exams.filter(e=>e.scheduleStatus!=='cancelled'&&subjects.has(e.subject)&&eligibleExamNodes(data,e).some(n=>nodeIds.has(n.id))).slice(0,3).map(e=>({id:e.id,title:e.title,date:e.date,target:e.target,result:e.result}));
  const mastery=Object.values(states).filter(s=>nodeIds.has(s.nodeId)).slice(0,6).map(s=>({nodeId:s.nodeId,skillId:s.skillId,nextReview:s.nextReview,evidenceDays:s.evidenceDays,attemptCount:s.attemptCount,notice:'Existing latent evidence, not an independently verified probability.'}));
  const steps=(data.jobs??[]).filter(j=>['process-draft','process-evidence'].includes(j.kind)&&questionIds.has(j.questionId)).slice(-2).map(j=>({questionId:j.questionId,text:j.text?.slice(0,3000),steps:j.steps?.slice(0,15),result:j.result,afterReveal:j.afterReveal}));
  const value={consent:'Explicit current-conversation consent',draft,steps,attempts,exams,mastery,notice:'Formal grading records are read-only. Tutor comments are explanatory, never a new official grade.'};

@@ -1,3 +1,4 @@
+import { createLearningEligibility, eligibleQuestions } from './learning-eligibility';
 import type { AnswerEvent, Question, QueueItem, StudyData } from './model';
 import { questionAvailable } from './question-quality';
 export type RemedyGroup = {
@@ -35,11 +36,12 @@ export function buildRemediation(
   now = Date.now(),
 ): Remediation {
   const groups = new Map<string, RemedyGroup>();
+  const eligibility=createLearningEligibility(data,{mode:'mistakes',now});
   for (const e of data.events.filter(
     (e) => e.sessionId === sessionId && !e.voidedBy && e.score < 0.85,
   )) {
     const q = data.questions.find(
-      (q) => q.id === e.questionId && questionAvailable(q),
+      (q) => q.id === e.questionId && questionAvailable(q) && eligibility.question(q).allowed,
     );
     if (!q) continue;
     const targets = e.targets?.filter((t) => t.score < 0.85) ?? [
@@ -48,7 +50,7 @@ export function buildRemediation(
     for (const t of targets) {
       const id = e.nodeId + '::' + t.skillId,
         n = data.nodes.find((n) => n.id === e.nodeId);
-      if (!n?.skills.some((s) => s.id === t.skillId)) continue;
+      if (!n?.skills.some((s) => s.id === t.skillId) || !eligibility.node(n).allowed) continue;
       const group = groups.get(id) ?? {
         id,
         nodeId: e.nodeId,
@@ -157,7 +159,7 @@ export function remedyPractice(
   if (phase === 'verify' && (!p.ready || p.successful)) return [];
   const sources = new Set(g.sources.map((s) => s.question.id)),
     variants = new Set(g.sources.map((s) => s.question.variant));
-  const candidates = data.questions.filter(
+  const candidates = eligibleQuestions(data,data.questions,{mode:'mistakes',now}).filter(
     (q) =>
       questionAvailable(q) &&
       q.nodeId === g.nodeId &&

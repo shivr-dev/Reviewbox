@@ -146,8 +146,12 @@ export async function applyNaviConfiguration(
           ? data.exams.find((e) => e.id === action.examId)
           : undefined;
       if (action.type === 'updateExam' && !previous) throw Error('changed');
+      const editedScope = action.changes.scope;
+      const previousRule = previous?.scopeRule;
+      const scopeRule = previousRule && (!action.changes.subject || action.changes.subject === previous?.subject)
+        ? {...previousRule,included:editedScope??previousRule.included} : undefined;
       const details = validateExamDetails(
-        { ...previous, ...action.changes } as Parameters<
+        { ...previous, ...action.changes, scopeRule } as Parameters<
           typeof validateExamDetails
         >[0],
         data.nodes,

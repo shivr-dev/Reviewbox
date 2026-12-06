@@ -1,3 +1,4 @@
+import { eligibleQuestions } from './learning-eligibility';
 import type { LocalRecord, QueueItem, StudyData } from './model';
 import { courseNode, courseQuestions, type Course } from './course-model';
 import { assertWritable, currentNamespace, database, loadData } from './store';
@@ -36,7 +37,7 @@ export function coursePracticeQuestions(data: StudyData, course: Course) {
       courseQuestions(course, s, 'practice').map((q) => q.id),
     ),
   );
-  return data.questions.filter(
+  return eligibleQuestions(data, data.questions, { mode: 'practice' }).filter(
     (q) =>
       nodes.has(q.nodeId) &&
       q.verified &&

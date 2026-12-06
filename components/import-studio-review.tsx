@@ -6,6 +6,8 @@ import { auditImportInWorker } from '@/lib/import-audit-client';
 import { draftInput, saveImportDraft, type ImportDraft, type ImportEdits } from '@/lib/import-studio-store';
 import { commitPackUpdate, currentNamespace, previewInstallPack } from '@/lib/store';
 import { download } from '@/lib/importer';
+import type { PackPlacement } from '@/lib/learning-eligibility';
+import ImportPlacementFields from './import-placement-fields';
 import type { Pack } from '@/lib/model';
 import AdvancedAnswer, { PlainSubanswer } from './advanced-answer';
 import QuestionVisual from './question-visual';
@@ -28,6 +30,7 @@ export default function ImportStudioReview({initial,onBack,onSaved}:{
   const [selected,setSelected]=useState(0),[answer,setAnswer]=useState(''),[editing,setEditing]=useState<'question'|'pack'|null>(null);
   const [raw,setRaw]=useState(''),[proposed,setProposed]=useState<ImportEdits>();
   const [versionReview,setVersionReview]=useState<Pack>();
+  const [placement,setPlacement]=useState<PackPlacement>();
   const input=useMemo(()=>draftInput(draft),[draft]);
   const known=useMemo(()=>data.nodes.map(n=>n.id),[data.nodes]);
   useEffect(()=>{
@@ -39,9 +42,16 @@ export default function ImportStudioReview({initial,onBack,onSaved}:{
     return ()=>controller.abort();
   },[input,known]);
   const rows=report?.rows??[], visible=rows.filter(r=>filter==='all'||blocked(r.issues)===(filter==='blocked'));
-  const active=rows.find(r=>r.index===selected), displayedPage=Math.min(page,Math.max(0,Math.ceil(visible.length/pageSize)-1));
+  const active=visible.find(r=>r.index===selected), displayedPage=Math.min(page,Math.max(0,Math.ceil(visible.length/pageSize)-1));
   const shown=visible.slice(displayedPage*pageSize,(displayedPage+1)*pageSize);
   const change=(index:number)=>{setSelected(index);setAnswer('');setEditing(null);setError('');};
+  const hasIssues=!!report?.issues.length || !!active?.issues.length;
+  const hasBlockedRows=rows.some(r=>blocked(r.issues));
+  function movePage(next:number) {
+    setPage(next);
+    const row=visible[next*pageSize];
+    if(row)change(row.index);
+  }
   async function save(next:ImportDraft) {
     setBusy(true);setError('');setMessage('');
     try {
@@ -59,7 +69,9 @@ export default function ImportStudioReview({initial,onBack,onSaved}:{
   async function markInstalled() {
     await save({...draft,installed:true});
     await refresh();setVersionReview(undefined);
-    setMessage('合格题目已安装。待修复内容仍在本机草稿中。');
+    setMessage(hasBlockedRows || blocked(report?.issues??[])
+      ? '合格题目已安装。待修复内容仍在本机草稿中。'
+      : '学习包已安装。');
   }
   async function install(){
     if(!report||busy||checking)return;
@@ -79,7 +91,7 @@ export default function ImportStudioReview({initial,onBack,onSaved}:{
       }
       const preview=await previewInstallPack(candidate,ns);
       if(preview.changes.some(c=>c.conflict)){setVersionReview(candidate);return;}
-      await commitPackUpdate(preview);
+      await commitPackUpdate(preview,{},placement);
       await markInstalled();
     }catch(e){setError(e instanceof Error?e.message:'安装暂未完成。');}
     finally{setBusy(false);}
@@ -109,36 +121,43 @@ export default function ImportStudioReview({initial,onBack,onSaved}:{
       questionNumber:r.index+1,id:r.id,issues:r.issues,original:draft.original.questions[r.index],current:input.questions[r.index],
     })),
   })],{type:'application/json'}));
-  if(versionReview)return <PackUpdateReview pack={versionReview} onCancel={()=>setVersionReview(undefined)} onDone={()=>void markInstalled()} />;
+  if(versionReview)return <PackUpdateReview pack={versionReview} initialPlacement={placement} onCancel={()=>setVersionReview(undefined)} onDone={()=>void markInstalled()} />;
   return <section className="import-studio" onKeyDown={e=>{
     if(!e.altKey||editing||e.target instanceof HTMLInputElement||e.target instanceof HTMLTextAreaElement)return;
     const index=visible.findIndex(r=>r.index===selected);
-    if(e.key==='ArrowDown'&&visible[index+1]){e.preventDefault();change(visible[index+1].index);}
-    if(e.key==='ArrowUp'&&visible[index-1]){e.preventDefault();change(visible[index-1].index);}
+    const next=e.key==='ArrowDown'?index+1:e.key==='ArrowUp'?index-1:-1;
+    if(visible[next]){e.preventDefault();setPage(Math.floor(next/pageSize));change(visible[next].index);}
   }}>
     <header className="import-studio-header">
-      <div><button className="quiet" type="button" onClick={onBack}><ArrowLeft size={16}/>返回导入</button>
+      <button className="quiet import-studio-back" type="button" onClick={onBack}><ArrowLeft size={16}/>返回导入</button>
+      <div className="import-studio-title">
         <h2>{report?.manifest?.title??draft.name}</h2>
         <p role="status">{checking?'正在校验内容…':`${report?.usable??0} 题可安装 · ${rows.length-(report?.usable??0)} 题待修复`}</p></div>
-      <div className="button-row"><button className="secondary" disabled={checking||!report} onClick={exportReport}><Download size={16}/>导出审核报告</button>
+      <div className="import-studio-actions"><button className="quiet" disabled={checking||!report} onClick={exportReport}><Download size={16}/>导出审核报告</button>
         <button className="primary" type="button" disabled={checking||busy||!report?.usable||!report.manifest}
           onClick={()=>void install()}>{report?.usable===rows.length&&!blocked(report?.issues??[])?'安装学习包':'安装合格题目'}<ArrowRight size={16}/></button></div>
     </header>
+    {report?.manifest && <ImportPlacementFields manifest={report.manifest} nodeIds={input.knowledge.flatMap(n=>n && typeof n==='object' && 'id' in n && typeof n.id==='string'?[n.id]:[])} value={placement} onChange={setPlacement}/>}
     {message&&<p role="status">{message}</p>}{error&&<p role="alert">{error}</p>}
     <div className="import-studio-grid">
       <aside className="import-studio-list" aria-label="题目审核状态">
-        <label>筛选<select value={filter} onChange={e=>{setFilter(e.target.value as typeof filter);setPage(0);}}>
+        <label>筛选题目<select value={filter} onChange={e=>{
+          const next=e.target.value as typeof filter;
+          setFilter(next);setPage(0);
+          const row=rows.find(r=>next==='all'||blocked(r.issues)===(next==='blocked'));
+          if(row)change(row.index);
+        }}>
           <option value="all">全部题目</option><option value="blocked">待修复</option><option value="ready">可安装</option></select></label>
         <ol>{shown.map(row=><li key={row.index}><button type="button" className="quiet" aria-current={selected===row.index?'true':undefined} onClick={()=>change(row.index)}>
           <span>{row.index+1}. {row.title}</span><small>{blocked(row.issues)?'待修复':row.issues.length?'可安装 · 有提示':'可安装'}</small>
         </button></li>)}</ol>
-        {visible.length>pageSize&&<div className="structured-toolbar">
-          <button className="quiet" disabled={!displayedPage} onClick={()=>setPage(displayedPage-1)}>上一页</button>
+        {visible.length>pageSize&&<div className="import-studio-pagination">
+          <button className="quiet" disabled={!displayedPage} onClick={()=>movePage(displayedPage-1)}>上一页</button>
           <span>{displayedPage+1} / {Math.ceil(visible.length/pageSize)}</span>
-          <button className="quiet" disabled={(displayedPage+1)*pageSize>=visible.length} onClick={()=>setPage(displayedPage+1)}>下一页</button>
+          <button className="quiet" disabled={(displayedPage+1)*pageSize>=visible.length} onClick={()=>movePage(displayedPage+1)}>下一页</button>
         </div>}
       </aside>
-      <main className="import-studio-preview" aria-label="正式作答组件预览">
+      <section className="import-studio-preview" aria-label="正式作答组件预览">
         <h3>预览作答</h3>
         {active?.question&&!blocked(active.issues)?<>
           <h4><MathText>{active.question.prompt}</MathText></h4>
@@ -146,22 +165,23 @@ export default function ImportStudioReview({initial,onBack,onSaved}:{
           <QuestionVisual question={active.question} stage="question"/>
           {active.question.advanced?<AdvancedAnswer key={selected} question={active.question} value={answer} onChange={setAnswer} mode="preview"/>:
             <PlainSubanswer key={selected} question={active.question} value={answer} onChange={setAnswer}/>}
-        </>:<p>先修正右侧问题，再预览答题交互。</p>}
-      </main>
+        </>:<p>{visible.length?'先修正右侧问题，再预览答题交互。':'当前筛选没有题目。'}</p>}
+      </section>
       <aside className="import-studio-audit" aria-label="字段与评分检查">
         <h3>检查与修复</h3>
-        <div className="structured-toolbar">
+        {!checking&&report&&!hasIssues&&<p className="import-studio-ready">当前题目与学习包未发现校验问题。</p>}
+        {(!!draft.undo.length||!!draft.redo.length||hasBlockedRows)&&<div className="import-studio-repairs">
           <button className="quiet" type="button" disabled={busy||!draft.undo.length} aria-label="撤销编辑" onClick={()=>void save({
             ...draft,edits:draft.undo.at(-1)!,undo:draft.undo.slice(0,-1),redo:[...draft.redo,draft.edits],
           })}><RotateCcw size={16}/></button>
           <button className="quiet" type="button" disabled={busy||!draft.redo.length} aria-label="重做编辑" onClick={()=>void save({
             ...draft,edits:draft.redo.at(-1)!,undo:[...draft.undo,draft.edits],redo:draft.redo.slice(0,-1),
           })}><RotateCw size={16}/></button>
-          <button className="secondary" type="button" disabled={busy||checking||!rows.some(r=>blocked(r.issues))} onClick={proposeBatch}>批量修复格式</button>
-        </div>
+          {hasBlockedRows&&<button className="secondary" type="button" disabled={busy||checking} onClick={proposeBatch}>批量修复格式</button>}
+        </div>}
         <IssueList issues={report?.issues??[]} title="包与知识点"/>
         <IssueList issues={active?.issues??[]} title={active?'第 '+(active.index+1)+' 题':'所选题目'}/>
-        <div className="structured-toolbar">
+        <div className="import-studio-tools">
           <button className="quiet" type="button" disabled={!active} onClick={()=>{setEditing('question');setRaw(json(input.questions[selected]));}}>编辑本题</button>
           <button className="quiet" type="button" onClick={()=>{setEditing('pack');setRaw(json({manifest:input.manifest,knowledge:input.knowledge}));}}>编辑包与知识点</button>
           {draft.file&&<button className="quiet" type="button" onClick={()=>download(draft.file!.name,draft.file!)}>下载原始文件</button>}

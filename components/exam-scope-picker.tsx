@@ -11,11 +11,13 @@ export default function ExamScopePicker({
   value,
   onChange,
   disabled = false,
+  explicitRule = false,
 }: {
   subject: Subject;
   value: string[];
   onChange: (v: string[]) => void;
   disabled?: boolean;
+  explicitRule?: boolean;
 }) {
   const { data, refresh } = useReview();
   const [query, setQuery] = useState(''),
@@ -95,12 +97,13 @@ export default function ExamScopePicker({
           type="button"
           className="secondary"
           onClick={() => onChange([])}
-        >{tr("results:全学科范围")}</button>
+        >{tr(explicitRule ? "subjects:curriculum.clearSelection" : "results:全学科范围")}</button>
       </div>
       <p role="status">
         {value.length
           ? tr("common:已选 {{v0}} 个知识点",{v0:(value.length)})
-          : tr("common:全学科范围 · 共 {{v0}} 个知识点",{v0:(nodes.length)})}
+          : explicitRule ? tr("subjects:curriculum.noOverrides")
+            : tr("common:全学科范围 · 共 {{v0}} 个知识点",{v0:(nodes.length)})}
       </p>
       {!!packScopes.length && (
         <label>{tr('dashboard:sprint.scopePack')}

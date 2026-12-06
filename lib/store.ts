@@ -6,6 +6,7 @@ import { projectRecords } from './record-projection';
 import { courseCompletionRecords } from './course-lifecycle';
 import { clearedExamRunId, simulationRunId } from './exam-run-cleanup';
 import {previewPackRemoval,removalRecords,type PackRemovalPreview} from './pack-removal';
+import { curriculumId, type PackPlacement } from './learning-eligibility';
 import {
   type LocalRecord,
   type StudyData,
@@ -182,7 +183,7 @@ export async function loadData(ns = namespace): Promise<StudyData> {
 export async function previewInstallPack(pack:Pack,ns=currentNamespace()) {
   const records=await allRecords(ns);return {...await previewPack(pack,records),records,namespace:ns};
 }
-export async function commitPackUpdate(preview:PackPreview&{records:LocalRecord[];namespace:string},choices:PackChoices={}) {
+export async function commitPackUpdate(preview:PackPreview&{records:LocalRecord[];namespace:string},choices:PackChoices={},placement?:PackPlacement) {
   const ns=preview.namespace;
   if(ns!==currentNamespace())throw new Error('账户已切换，请重新查看更新');
   assertWritable(ns);
@@ -207,6 +208,20 @@ export async function commitPackUpdate(preview:PackPreview&{records:LocalRecord[
     }
     if(ns!==currentNamespace())throw new Error('账户已切换');
     for(const r of plan.writes){const row={...r,key:ns+'/'+r.id,namespace:ns};await tx.objectStore('records').put(row);await tx.objectStore('queue').put(row);}
+    if(placement && (placement.phaseId || placement.examId || placement.containsHistory)){
+      const {subject,phaseId,examId,containsHistory}=placement;
+      const subjectRecord=rows.find(r=>r.key===ns+'/'+curriculumId(subject)&&!r.deleted)?.payload;
+      if((subject!==installed.subject && !installed.nodeIds.some((id:string)=>merged.get(id)?.payload.subject===subject)) ||
+        (phaseId&&!subjectRecord?.phases?.some((p:{id:string})=>p.id===phaseId)) ||
+        (examId&&!rows.some(r=>r.key===ns+'/'+examId&&!r.deleted&&r.kind==='exam'&&r.payload.subject===subject)))
+        throw new Error('curriculum.conflict');
+      const id='pack-curriculum:'+subject+':'+installed.id;
+      if(rows.some(r=>r.key===ns+'/'+id&&(r.kind!=='job'||r.payload.kind!=='pack-curriculum')))
+        throw new Error('curriculum.conflict');
+      const row={id,kind:'job',key:ns+'/'+id,namespace:ns,updated_at:new Date().toISOString(),deleted:false,
+        payload:{id,kind:'pack-curriculum',packId:installed.id,subject,phaseId,examId,containsHistory}};
+      await tx.objectStore('records').put(row);await tx.objectStore('queue').put(row);
+    }
     await tx.done;return plan.counts;
   } catch(e){try{tx.abort();}catch{}await tx.done.catch(()=>{});throw e;}
 }

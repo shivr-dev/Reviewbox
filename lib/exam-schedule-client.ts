@@ -1,6 +1,7 @@
 import { assertWritable, currentNamespace, database } from './store';
 import { uid, type Exam, type LocalRecord, type Node } from './model';
 import { validateExamDetails, type ExamDetails } from './exam-schedule';
+import { curriculumId } from './learning-eligibility';
 
 function check(ns: string) {
   assertWritable(ns);
@@ -51,6 +52,12 @@ export async function saveExamDetails(
       .filter((r: any) => r.namespace === ns && r.kind === 'node' && !r.deleted)
       .map((r: any) => r.payload) as Node[];
     const details = validateExamDetails(input, nodes, prior?.payload);
+    if (details.scopeRule?.phaseIds.length) {
+      const record = await tx.objectStore('records').get(ns+'/'+curriculumId(details.subject));
+      if (record?.deleted || record?.payload?.kind!=='curriculum' ||
+        details.scopeRule.phaseIds.some(id=>!record.payload.phases.some((phase:{id:string})=>phase.id===id)))
+        throw new Error('curriculum.conflict');
+    }
     const exam: Exam = { ...prior?.payload, ...details, id: id ?? uid() };
     await write({
       id: exam.id,

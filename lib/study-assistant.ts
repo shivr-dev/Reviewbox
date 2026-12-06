@@ -1,3 +1,4 @@
+import { createLearningEligibility, eligibleQuestions } from './learning-eligibility';
 import { isExamScheduled } from './model';
 import { buildQueue, computeMastery, forgettingRisk, DAY } from './engine';
 import {
@@ -168,6 +169,9 @@ const STAGE_TITLES: Record<AssistantStageKind, string> = {
  * Existing scheduling evidence adjusts priorities; no universal forgetting curve is claimed.
  */
 export function dailyStudyPlan(data: StudyData, now = Date.now()) {
+  const eligibility = createLearningEligibility(data, { mode: 'today', now });
+  const examEligibility = new Map(data.exams.map(exam => [exam.id, createLearningEligibility(data, { mode: 'sprint', exam, now })]));
+  data = { ...data, questions: eligibleQuestions(data, data.questions, { mode: 'today', now }) };
   now = parsedNow(now);
   const policy = policyFor(data);
   const signalContext = createSignalContext(data, now, policy);
@@ -197,7 +201,7 @@ export function dailyStudyPlan(data: StudyData, now = Date.now()) {
     rows.push(e);
     history.set(key, rows);
   }
-  const skills = data.nodes.flatMap((n) =>
+  const skills = data.nodes.filter(n => eligibility.node(n).allowed).flatMap((n) =>
     n.skills
       .filter((s) => available.has(keyOf(n.id, s.id)))
       .map((s) => {
@@ -333,7 +337,7 @@ export function dailyStudyPlan(data: StudyData, now = Date.now()) {
           (e) =>
             isExamScheduled(e) &&
             e.subject === q.subject &&
-            (!e.scope.length || e.scope.includes(n.id)),
+            examEligibility.get(e.id)?.node(n).allowed,
         )
         .map((e) => examDays(e.date, now)),
       Infinity,

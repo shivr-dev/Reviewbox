@@ -60,6 +60,7 @@ export function configurationPaths(
         'target',
         'dailyMinutes',
         'scope',
+        'scopeRule',
       ].map((k) => [k]);
   }
 }

@@ -1,3 +1,4 @@
+import { createLearningEligibility } from './learning-eligibility';
 import type {StudyData,QueueItem,AnswerEvent} from './model';
 import {buildQueue} from './engine';
 import {studyAgenda} from './study-orchestrator';
@@ -41,10 +42,11 @@ export function startWatchSession(data:StudyData,input:any,deviceId:string,now=D
   // Offline answers refer to the tasks actually shown, not to a queue re-ranked hours later.
   // This binds content identity; scoring and content availability remain authoritative.
   if(input.questionIds!==undefined) {
+    const admission=createLearningEligibility(data,{mode:'practice',now});
     if(!Array.isArray(input.questionIds)||!input.questionIds.length||input.questionIds.length>100||new Set(input.questionIds).size!==input.questionIds.length)throw new Error('离线任务清单无效');
     items=input.questionIds.map((id:string)=>{
       const question=data.questions.find(q=>q.id===id);
-      if(!question||!question.verified||!reusable(question,now)||!watchSupportsQuestion(question))throw new Error('离线任务已暂停、过期、待核验或需要网页端');
+      if(!question||!admission.question(question).allowed||!question.verified||!reusable(question,now)||!watchSupportsQuestion(question))throw new Error('离线任务已暂停、过期、待核验或需要网页端');
       return {question,priority:1,reason:'已选离线学习任务'};
     });
   }
@@ -67,6 +69,8 @@ export function answerWatchSession(data:StudyData,input:WatchAnswer,deviceId:str
     if(Date.parse(input.occurredAt)>(session.deadline??0)) {event.score=0;event.outcome='wrong';event.learningEvidence!.timedOut=true;}
   }
   const item=session.items[index];
+  if(session.mode==='review' && !createLearningEligibility(data,{mode:'practice',now}).question(item.question).allowed)
+    throw Error('学习范围已更新，请同步后重新安排练习');
   Object.assign(event.learningEvidence!,{verificationOf:item.verificationOf,remediationId:item.remediationId,remediationGroup:item.remediationGroup,remediationPhase:item.remediationPhase,gameRecovery:item.gameRecovery});
   return event;
 }

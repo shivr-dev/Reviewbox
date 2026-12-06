@@ -1,3 +1,4 @@
+import { createLearningEligibility, eligibleQuestions } from './learning-eligibility';
 import { reusable } from './learning-intelligence';
 import { distinctSprintQuestion } from './sprint-evidence';
 import type { AnswerEvent, Node, Question, QueueItem, Skill, StudyData } from './model';
@@ -21,7 +22,7 @@ function practiceSources(data: StudyData, now: number) {
   const lessonPrefixes = (data.jobs ?? []).filter(j => j.kind === 'course')
     .flatMap(j => (j.sections ?? []).filter((s: any) => s.content)
       .map((s: any) => 'lesson-q:' + s.id + ':' + s.revision + ':practice:'));
-  return data.questions.filter(q => !q.examTask && !q.advanced &&
+  return eligibleQuestions(data, data.questions, {mode:'variant', now}).filter(q => !q.examTask && !q.advanced &&
     (reusable(q, now) || (q.tags.includes('course-content') && q.verified &&
       lessonPrefixes.some(prefix => q.id.startsWith(prefix)) &&
       reusable({ ...q, tags: q.tags.filter(t => t !== 'course-content') }, now))));
@@ -38,7 +39,7 @@ function availableVariants(data: StudyData, now: number) {
       resolved.set(key, Math.max(resolved.get(key) ?? 0, Date.parse(e.occurredAt) || 0));
     }
   }
-  return data.practiceVariants.filter(q => q.verified && q.transferFrom && sources.has(q.transferFrom) &&
+  return eligibleQuestions(data, data.practiceVariants, {mode:'variant', now}).filter(q => q.verified && q.transferFrom && sources.has(q.transferFrom) &&
     !seen.has(q.id) && reusable(q, now) &&
     (resolved.get(JSON.stringify([q.nodeId, q.skillId])) ?? 0) <= Date.parse(q.verification?.at ?? ''));
 }
@@ -48,7 +49,8 @@ const independentlyCorrect = (e: AnswerEvent) => e.outcome === 'correct' && e.sc
 
 export function nextVariantTarget(data: StudyData, now = Date.now(), onlyNode?: string): VariantTarget | undefined {
   if ((data.practiceVariants ?? []).filter(q => Date.parse(q.verification?.at ?? '') > now - DAY).length >= 3) return;
-  const nodes = new Map(data.nodes.map(n => [n.id, n]));
+  const eligibility = createLearningEligibility(data, {mode:'variant', now});
+  const nodes = new Map(data.nodes.filter(n => eligibility.node(n).allowed).map(n => [n.id, n]));
   const questions = new Map([...(data.historicalQuestions ?? []), ...data.questions].map(q => [q.id, q]));
   const pending = new Set(availableVariants(data, now).map(q => q.nodeId));
   const lastGenerated = new Map<string, number>();

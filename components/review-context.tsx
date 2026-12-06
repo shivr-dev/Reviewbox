@@ -15,6 +15,7 @@ export type AppContext = {
       trace: import('@/lib/study-utility').DecisionTrace;
       actionId: string;
     },
+    scopeMode?: 'history',
   ) => void;
   notify: (message: string) => void;
   subject: string;

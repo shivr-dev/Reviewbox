@@ -2,7 +2,7 @@
 import { useRef, useState } from 'react';
 import { tr } from '@/lib/i18n';
 import { subjectLabel } from '@/lib/presentation';
-import { SUBJECTS, type Subject } from '@/lib/model';
+import { SUBJECTS, type Exam, type Subject } from '@/lib/model';
 import { gpaConfig, gradePoint, validateGpaConfig } from '@/lib/exam-outcomes';
 import {
   configurationBaseline,
@@ -13,6 +13,7 @@ import { applyNaviConfiguration } from '@/lib/navi-configuration-client';
 import { currentNamespace } from '@/lib/store';
 import { useReview } from './review-context';
 import ExamScopePicker from './exam-scope-picker';
+import { subjectCurriculum } from '@/lib/learning-eligibility';
 const t = (key: string) => tr('study:navi.config.' + key);
 
 export default function NaviConfigurationPreview({
@@ -44,9 +45,9 @@ export default function NaviConfigurationPreview({
         }
       : current;
   });
-  const initial =
+  const initial: Partial<Exam> =
     action.type === 'createExam' || action.type === 'updateExam'
-      ? { ...previous, ...action.changes }
+      ? { ...previous, scope:previous?.scopeRule?.included??previous?.scope, ...action.changes }
       : {};
   const [fields, setFields] = useState(initial),
     [rule, setRule] = useState(
@@ -352,10 +353,11 @@ export default function NaviConfigurationPreview({
                 <summary>
                   {t('scope')} · {fields.scope?.length ?? 0}
                 </summary>
-                <p>{t('allScope')}</p>
+                {!previous?.scopeRule && !subjectCurriculum(data,fields.subject) && <p>{t('allScope')}</p>}
                 <ExamScopePicker
                   subject={fields.subject}
                   value={fields.scope ?? []}
+                  explicitRule={!!previous?.scopeRule || !!subjectCurriculum(data,fields.subject)}
                   disabled={busy}
                   onChange={(scope) => setFields({ ...fields, scope })}
                 />

@@ -1,3 +1,4 @@
+import { createLearningEligibility, eligibleExamNodes, eligibleQuestions, prerequisitePractice, subjectCurriculum, type LearningContext } from './learning-eligibility';
 import { buildQueue, computeMastery, nodeMastery } from './engine';
 import { examFeedback, validExamDate, validResult } from './exam-outcomes';
 import { dependencyLinks } from './learning-evidence';
@@ -16,7 +17,8 @@ export const SPRINT_TIMES = [15, 30, 60, 90, 120, 180] as const;
 export const LAST_LOOK_TIMES = [3, 5, 10, 15] as const;
 export const SPRINT_GOALS = ['consolidate', 'weakness', 'check', 'review'] as const;
 export type SprintGoal = typeof SPRINT_GOALS[number];
-export type SprintPhase = { kind: 'recall' | 'baseline' | 'diagnose' | 'practice' | 'retest' | 'check'; seconds: number; ids: string[]; investigation?: string; intervention?: SprintIntervention };
+export type SprintPhase = { kind: 'recall' | 'baseline' | 'diagnose' | 'practice' | 'retest' | 'check'; seconds: number; ids: string[]; investigation?: string; intervention?: SprintIntervention;
+  prerequisite?: { dependentId:string; evidenceSessionId:string } };
 export type SprintPlan = {
   examId: string;
   examTitle: string;
@@ -71,16 +73,16 @@ export function planExamSprint(data: StudyData, exam: Exam, minutes: number, goa
 ): SprintPlan | null {
   if (!upcomingSchoolExams(data, now).some(e => e.id === exam.id) ||
       !Number.isInteger(minutes) || minutes < 5 || minutes > 180 || !SPRINT_GOALS.includes(goal)) return null;
-  const nodes = data.nodes.filter(n => n.subject === exam.subject);
-  const scope = nodes.filter(n => (!exam.scope.length || exam.scope.includes(n.id)) &&
-    (!selected || selected.includes(n.id))).map(n => n.id);
+  const examContext: LearningContext = {mode:'sprint', exam, now};
+  const managed = !!exam.scopeRule || !!subjectCurriculum(data, exam.subject);
+  const scope = eligibleExamNodes(data, exam, now).filter(n => !selected || selected.includes(n.id)).map(n => n.id);
   if (!scope.length) return null;
   const states = computeMastery(data.nodes, data.events, policyFor(data));
   const byId = new Map(data.nodes.map(n => [n.id,n]));
   const required = new Map<string, string[]>();
   const missing = (id: string) => {
     const node = byId.get(id);
-    return node ? dependencyLinks(node).filter(d => d.kind === 'requires' && d.weight >= .8)
+    return !managed && node ? dependencyLinks(node).filter(d => d.kind === 'requires' && d.weight >= .8)
       .filter(d => {
         const pre = byId.get(d.nodeId);
         return !pre || (nodeMastery(pre, states) ?? 0) < .45;
@@ -96,7 +98,7 @@ export function planExamSprint(data: StudyData, exam: Exam, minutes: number, goa
   const focus = new Set([...scope, ...required.keys()]);
   if (minutes >= 15) {
     const total = minutes * 60;
-    const candidates = sprintQuestions(data, scope, now).filter(q => !required.get(q.nodeId)?.length);
+    const candidates = sprintQuestions(data, scope, now, examContext).filter(q => !required.get(q.nodeId)?.length);
     const evaluation = planSprintEvaluation(candidates, sprintExposures(data),
       total * .45, Math.min(480, total * .15), Math.min(600, total * .25));
     const plan = { examId: exam.id, examTitle: exam.title, subject: exam.subject, scope, minutes, goal, adaptive: true,
@@ -118,7 +120,7 @@ export function planExamSprint(data: StudyData, exam: Exam, minutes: number, goa
     ...data,
     settings: { ...data.settings, dailyMinutes: minutes },
     questions: data.questions.filter(q => focus.has(q.nodeId) && !recent.has(q.id) && !q.examTask),
-  }, { scope: [...focus], practice: true, limit: 60, now });
+  }, { scope: [...focus], practice: true, limit: 60, now, eligibility: managed ? examContext : undefined });
   const prerequisites = queue.filter(i => !scope.includes(i.question.nodeId));
   const direct = queue.filter(i => scope.includes(i.question.nodeId));
   // A missing prerequisite can be reinforced in practice. It does not qualify its
@@ -182,14 +184,14 @@ export function sprintSummary(data: StudyData, sprint: ExamSprint) {
   };
 }
 
-export function sprintQuestions(data: StudyData, scope: readonly string[], now = Date.now()) {
+export function sprintQuestions(data: StudyData, scope: readonly string[], now = Date.now(), context?: LearningContext) {
   const ids = new Set(scope);
-  return data.questions.filter(q => ids.has(q.nodeId) && !q.examTask && reusable(q, now));
+  return eligibleQuestions(data, data.questions, context ?? {mode:'sprint', scopeSnapshot:scope, now})
+    .filter(q => ids.has(q.nodeId) && !q.examTask && reusable(q, now));
 }
 
-export function examScope(data: StudyData, exam: Pick<Exam, 'subject' | 'scope'>) {
-  return data.nodes.filter(n => n.subject === exam.subject && (!exam.scope.length || exam.scope.includes(n.id)))
-    .map(n => n.id);
+export function examScope(data: StudyData, exam: NonNullable<LearningContext['exam']>) {
+  return eligibleExamNodes(data, exam).map(n => n.id);
 }
 
 const methodKey = sprintMethodKey;
@@ -205,9 +207,12 @@ function latestAnswers(events: AnswerEvent[], key = (event: AnswerEvent) => even
   return latest;
 }
 
-export function buildLastLook(data: StudyData, scope: readonly string[], minutes: number, now = Date.now()) {
+export function buildLastLook(data: StudyData, scope: readonly string[], minutes: number, now = Date.now(), exam?: LearningContext['exam']) {
   type Card = { id: string; nodeId: string; kind: 'miss' | 'formula' | 'topic'; text: string; prompt?: string };
-  const questions = sprintQuestions(data, scope, now);
+  const admission = createLearningEligibility(data, {mode:'sprint',exam,now});
+  const allowed = new Set(data.nodes.filter(n=>admission.node(n).allowed).map(n=>n.id));
+  scope = scope.filter(id=>allowed.has(id));
+  const questions = sprintQuestions(data, scope, now, {mode:'sprint',exam,now});
   const latest = latestAnswers(data.events.filter(e => Date.parse(e.occurredAt) <= now));
   const nodes = new Map(data.nodes.map(n => [n.id, n]));
   const mistakes = questions.filter(q => weak(latest.get(q.id)))
@@ -285,8 +290,9 @@ function adaptivePhases(data: StudyData, plan: Pick<SprintPlan, 'examId' | 'scop
   mastery: Record<string, Mastery>,
 ): SprintPhase[] {
   const scope = new Set(plan.scope);
-  const candidates = sprintQuestions(data, [...scope, ...prerequisites.keys()], now);
   const exam = data.exams.find(e => e.id === plan.examId);
+  const managed = !!exam?.scopeRule || !!subjectCurriculum(data, plan.subject);
+  const candidates = sprintQuestions(data, [...scope, ...prerequisites.keys()], now, managed ? {mode:'sprint', exam, now} : undefined);
   const alignment = data.jobs?.find(j => j.kind === 'exam-alignment' && j.id === examSourcesId(plan.examId));
   const aligned = new Set(exam && alignment?.sources
     ? analyseExamAlignment(data, exam, alignment.sources, alignment.packId, now).rows
@@ -447,13 +453,15 @@ function adaptivePhases(data: StudyData, plan: Pick<SprintPlan, 'examId' | 'scop
 export function replanExamSprint(data: StudyData, sprint: ExamSprint, secondsLeft: number, now: number) {
   const completed = sprint.phases.slice(0, sprint.phase + 1);
   if (!sprint.adaptive || completed.at(-1)?.kind === 'check') return sprint.phases;
+  const exam = data.exams.find(e => e.id === sprint.examId);
+  const managed = !!exam?.scopeRule || !!subjectCurriculum(data, sprint.subject);
   const mastery = computeMastery(data.nodes, data.events, policyFor(data));
   const nodes = new Map(data.nodes.map(n => [n.id, n]));
   const prerequisites = new Map<string, string[]>();
   function visit(id: string) {
     if (prerequisites.has(id)) return;
     const node = nodes.get(id);
-    const missing = node ? dependencyLinks(node).filter(link => {
+    const missing = !managed && node ? dependencyLinks(node).filter(link => {
       const before = nodes.get(link.nodeId);
       return link.kind === 'requires' && link.weight >= .8 && (!before || (nodeMastery(before, mastery) ?? 0) < .45);
     }).map(link => link.nodeId) : [];
@@ -461,5 +469,24 @@ export function replanExamSprint(data: StudyData, sprint: ExamSprint, secondsLef
     missing.forEach(visit);
   }
   sprint.scope.forEach(visit);
-  return [...completed, ...adaptivePhases(data, sprint, completed, secondsLeft, now, prerequisites, mastery)];
+  const remaining=adaptivePhases(data,sprint,completed,secondsLeft,now,prerequisites,mastery);
+  if (managed && remaining.length && !completed.some(p=>p.prerequisite)) {
+    const sessionId=sprintPhaseId(sprint);
+    const byId=new Map(data.questions.map(q=>[q.id,q]));
+    const next=remaining.flatMap(p=>p.ids).map(id=>byId.get(id)).find(Boolean);
+    for (const event of data.events.filter(e=>e.sessionId===sessionId&&e.targets?.some(t=>t.nodeId&&t.score<.6))) {
+      const question=byId.get(event.questionId);
+      if (!question || !next) continue;
+      const queue=[question,next].map(question=>({question,reason:'前置诊断',priority:1}));
+      const selected=prerequisitePractice(data,queue,0,event,Math.max(0,secondsLeft-estimate(next)),exam).slice(1,-1);
+      if (!selected.length) continue;
+      const seconds=selected.reduce((sum,item)=>sum+estimate(item.question),0);
+      if (seconds+estimate(next)>secondsLeft) continue;
+      const phase:SprintPhase={kind:'practice',seconds,ids:selected.map(item=>item.question.id),
+        prerequisite:{dependentId:event.nodeId,evidenceSessionId:sessionId}};
+      const revised=adaptivePhases(data,sprint,[...completed,phase],secondsLeft-seconds,now,prerequisites,mastery);
+      if (revised.length) return [...completed,phase,...revised];
+    }
+  }
+  return [...completed,...remaining];
 }

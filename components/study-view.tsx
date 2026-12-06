@@ -1,4 +1,5 @@
 'use client';
+import { createLearningEligibility, prerequisitePractice } from '@/lib/learning-eligibility';
 import {NaviButton,openNavi} from './navi-workspace';
 import NaviLearningWorkspace from './navi-learning-workspace';
 import {subjectLabel as subjectName} from '@/lib/presentation';
@@ -73,6 +74,7 @@ export default function StudyView({
     items: QueueItem[];
     mode: 'review' | 'test';
     title: string;
+    scopeMode?: 'history';
   } | null;
   finish: () => void;
   sprint?: boolean;
@@ -118,7 +120,24 @@ export default function StudyView({
   const solutionId = useId();
   const originNamespace = useRef(currentNamespace());
   const [extraItems, setExtraItems] = useState<QueueItem[]>([]);
-  const sessionItems = extraItems.length ? extraItems : (session?.items ?? []);
+  const rawItems = extraItems.length ? extraItems : (session?.items ?? []);
+  const sessionItems = useMemo(() => {
+    if (!session || session.mode==='test' || session.scopeMode==='history' || sprint ||
+      !data.jobs?.some(j=>j.kind==='curriculum')) return rawItems;
+    const active = createLearningEligibility(data,{mode:'practice'});
+    const questions = new Map([...data.questions,...(data.practiceVariants??[])].map(q=>[q.id,q]));
+    return rawItems.filter(({question,prerequisiteFor},position) => {
+      const latest = questions.get(question.id);
+      if (position<index) return true;
+      if (!latest) return false;
+      const eligibility = prerequisiteFor ? createLearningEligibility({...data,events:[...data.events,...results]},
+        {mode:'prerequisite',dependentId:prerequisiteFor,sessionId:session.id}) : active;
+      return eligibility.question(latest).allowed;
+    });
+  },[rawItems,session,sprint,data,index,results]);
+  useEffect(()=>{
+    if (!busy && rawItems.length && sessionItems.length!==rawItems.length && index>=sessionItems.length) setDone(true);
+  },[busy,rawItems.length,sessionItems.length,index]);
   const timing = useRef({
     displayed: '',
     revealed: '',
@@ -442,14 +461,27 @@ export default function StudyView({
       const fresh = await (
         await import('@/lib/store')
       ).loadData(originNamespace.current);
-      if ([...fresh.questions, ...(fresh.practiceVariants ?? [])].find((x) => x.id === q.id)?.reviewStatus === 'paused')
+      const latestQuestion = [...fresh.questions, ...(fresh.practiceVariants ?? [])].find(x => x.id === q.id);
+      const admission = createLearningEligibility(fresh, item?.prerequisiteFor ? {mode:'prerequisite', dependentId:item.prerequisiteFor, sessionId:session.id} : { mode: session.scopeMode ?? 'practice' });
+      if (latestQuestion?.reviewStatus === 'paused' || (!sprint && session.mode !== 'test' &&
+          (!latestQuestion || !admission.question(latestQuestion).allowed)))
         throw new Error('这道题已暂停，请保存退出后重新安排练习');
       await put('event', e, e.id, false, originNamespace.current);
       const all = [...results, e];
       setResults(all);
       let nextItems = sessionItems;
+      if (!sprint && session.mode === 'review' && !session.scopeMode) {
+        const seconds = fresh.settings.dailyMinutes * 60 - all.reduce((sum,a)=>sum+a.activeThinkMs/1000,0) -
+          (sessionItems[index+1]?.question.expectedSeconds ?? 0);
+        nextItems = prerequisitePractice({...fresh, events:[...fresh.events,e]}, sessionItems, index, e, seconds);
+        if (nextItems !== sessionItems) {
+          await put('job', {...session,items:nextItems,kind:'session',status:'active',createdAt:t.displayed},
+            'active-session',false,originNamespace.current);
+          setExtraItems(nextItems);
+        }
+      }
       const verifying = sessionItems.some((x) => x.verificationOf);
-      if (!sprint && session.mode !== 'test' && signals.length && !verifying) {
+      if (nextItems === sessionItems && !item?.prerequisiteFor && !session.scopeMode && !sprint && session.mode !== 'test' && signals.length && !verifying) {
         const variant = verificationCandidate(
           { ...data, events: [...data.events, e] },
           e,
@@ -483,7 +515,7 @@ export default function StudyView({
           setExtraItems(nextItems);
         }
       }
-      if (!sprint && guided && nextItems === sessionItems && data.settings.assistantAi !== false) {
+      if (!sprint && guided && !item?.prerequisiteFor && !session.scopeMode && nextItems === sessionItems && data.settings.assistantAi !== false) {
         const adapted = adaptPracticeIntervention({...fresh, events:[...fresh.events, e]}, sessionItems, index, e);
         if (adapted !== sessionItems) {
           await put('job', {...session, items:adapted, kind:'session', status:'active', createdAt:t.displayed},

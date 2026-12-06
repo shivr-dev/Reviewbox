@@ -6,6 +6,8 @@ import { Plus, Pencil, Trash2 } from 'lucide-react';
 import { useReview } from './review-context';
 import ExamResults from './exam-results';
 import ExamScopePicker from './exam-scope-picker';
+import { curriculumText } from './curriculum-workspace';
+import { eligibleExamNodes, examRegimes, subjectCurriculum, type ExamRegime, type ExamScopeRule } from '@/lib/learning-eligibility';
 import {
   Dialog,
   DialogContent,
@@ -25,6 +27,7 @@ export default function ExamSchedule() {
   const [editor, setEditor] = useState<Exam | null | undefined>(undefined),
     [subject, setSubject] = useState<Subject>('math'),
     [scope, setScope] = useState<string[]>([]),
+    [scopeRule, setScopeRule] = useState<ExamScopeRule>(),
     [busy, setBusy] = useState(''),
     [error, setError] = useState(''),
     [deleteTarget, setDeleteTarget] = useState<Exam | null>(null);
@@ -42,7 +45,8 @@ export default function ExamSchedule() {
     origin.current = currentNamespace();
     setError('');
     setSubject(exam?.subject ?? 'math');
-    setScope(exam?.scope ?? []);
+    setScope(exam?.scopeRule?.included ?? exam?.scope ?? []);
+    setScopeRule(exam?.scopeRule);
     setEditor(exam);
   }
   async function task(
@@ -84,6 +88,7 @@ export default function ExamSchedule() {
             subject,
             date: String(f.get('date')),
             scope,
+            scopeRule: scopeRule && { ...scopeRule, included: scope },
             target: Number(f.get('target')),
             dailyMinutes: Number(f.get('minutes')),
             simulation:
@@ -171,9 +176,11 @@ export default function ExamSchedule() {
                     {exam.target}%
                   </p>
                   <small>
-                    {exam.scope.length
-                      ? tr("common:{{v0}} 个知识点",{v0:(exam.scope.length)})
-                      : tr("results:全学科范围")}{' '}{tr("results:· 每日建议")}{exam.dailyMinutes}{tr("results:分钟")}</small>
+                    {exam.scopeRule || subjectCurriculum(data,exam.subject) || exam.scope.length
+                      ? curriculumText('scopeCount',{count:eligibleExamNodes(data,exam).length})
+                      : curriculumText('scopeUnset')}{' '}{tr("results:· 每日建议")}{exam.dailyMinutes}{tr("results:分钟")}</small>
+                  {exam.scopeRule && <p>{curriculumText(exam.scopeRule.regime)}{exam.scopeRule.excluded.length>0 &&
+                    ' · '+curriculumText('excluded')+' '+exam.scopeRule.excluded.length}</p>}
                   <p className="exam-schedule-status">
                     {isExamScheduled(exam) ? tr("results:安排中") : tr("results:已取消安排")}
                     {exam.result
@@ -261,6 +268,7 @@ export default function ExamSchedule() {
                     onChange={(e) => {
                       setSubject(e.target.value as Subject);
                       setScope([]);
+                          setScopeRule(undefined);
                     }}
                   >
                     {SUBJECTS.map((s) => (
@@ -334,12 +342,33 @@ export default function ExamSchedule() {
                   </label>
                 </div>
               )}
+              <label>{curriculumText('regime')}<select value={scopeRule?.regime??''} onChange={e=>{
+                const regime=e.target.value as ExamRegime | '';
+                setScopeRule(old=>regime?{regime,included:scope,excluded:old?.excluded??[],phaseIds:old?.phaseIds??[]}:undefined);
+              }}>
+                <option value="">{curriculumText('useDefault')}</option>
+                {examRegimes.map(regime=><option value={regime} key={regime}>{curriculumText(regime)}</option>)}
+              </select></label>
               <ExamScopePicker
                 key={subject}
                 subject={subject}
                 value={scope}
                 onChange={setScope}
+                explicitRule={!!scopeRule || !!subjectCurriculum(data, subject)}
               />
+              {scopeRule && <fieldset className="check-in-subsection">
+                <legend>{curriculumText('scope')}</legend>
+                {['mixed','cumulative'].includes(scopeRule.regime) && subjectCurriculum(data,subject)?.phases.map(p=>
+                  <label key={p.id}><input type="checkbox" checked={scopeRule.phaseIds.includes(p.id)} onChange={e=>{
+                    const phaseIds=e.target.checked?[...scopeRule.phaseIds,p.id]:scopeRule.phaseIds.filter(id=>id!==p.id);
+                    setScopeRule({...scopeRule,phaseIds});
+                  }}/>{p.term} · {p.title}</label>)}
+                <label>{curriculumText('excluded')}<select multiple value={scopeRule.excluded} onChange={e=>
+                  setScopeRule({...scopeRule,excluded:Array.from(e.currentTarget.selectedOptions,o=>o.value)})}>
+                  {data.nodes.filter(n=>n.subject===subject).map(n=><option key={n.id} value={n.id}>{n.title}</option>)}
+                </select></label>
+                <p role="status">{curriculumText('scopeCount',{count:eligibleExamNodes(data,{subject,scope,scopeRule:{...scopeRule,included:scope}}).length})}</p>
+              </fieldset>}
             </fieldset>
             {errorNotice}
             <button className="primary" type="submit" disabled={!!busy}>

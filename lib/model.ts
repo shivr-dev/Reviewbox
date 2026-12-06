@@ -305,6 +305,8 @@ export type Exam = {
   subject: Subject;
   date: string;
   scope: string[];
+  scopeRule?: import('./learning-eligibility').ExamScopeRule;
+  scopeAtResult?: string[];
   target: number;
   dailyMinutes: number;
   result?: {
@@ -362,6 +364,7 @@ export type Pack = {
     changelog: string;
     compatibility: string;
     catalog?: import('./community-metadata').CatalogDeclaration;
+    curriculumSuggestion?: { year?: string; term?: string; phase?: string; examTitle?: string; containsHistory?: boolean };
     scoringPolicy?: import('./grading-rules').ScoringPolicy;
       /** Exact installed content membership; older manifests may need re-importing. */
       nodeIds?: string[];
@@ -442,6 +445,7 @@ export type StudyData = {
   };
 };
 export type QueueItem = {
+  prerequisiteFor?: string;
   gameRecovery?: boolean;
   remediationId?: string;
   remediationGroup?: string;

@@ -1,3 +1,4 @@
+import { createLearningEligibility, type LearningContext } from './learning-eligibility';
 import { isExamScheduled } from './model';
 import {
   keyOf,
@@ -245,6 +246,7 @@ export function priority(
   exams: Exam[],
   now: number,
   policy: PolicyConfig = DEFAULT_POLICY,
+  eligibility?: (exam: Exam) => boolean,
 ) {
   events = cleanEvents(events, now);
   const weights = policy.engine.priority;
@@ -273,7 +275,7 @@ export function priority(
         (e) =>
           isExamScheduled(e) &&
           e.subject === n.subject &&
-          (!e.scope.length || e.scope.includes(n.id)) &&
+          (eligibility ? eligibility(e) : (!e.scope.length || e.scope.includes(n.id))) &&
           Date.parse(e.date + 'T23:59:59') >= now,
       )
       .map(
@@ -311,12 +313,13 @@ export function buildQueue(
     now?: number;
     practice?: boolean;
     test?: boolean;
+    eligibility?: LearningContext;
   } = {},
 ): QueueItem[] {
-  data = {
-    ...data,
-    questions: data.questions.filter((q) => q.reviewStatus !== 'paused'),
-  };
+  const context = opts.eligibility ?? { mode: opts.test ? 'assessment' : opts.practice ? 'practice' : 'today' };
+  const eligibility = createLearningEligibility(data, { ...context, now: opts.now });
+  const examEligibility = new Map(data.exams.map(exam => [exam.id, createLearningEligibility(data, { mode: 'sprint', exam })]));
+  data = { ...data, questions: data.questions.filter(q => eligibility.question(q).allowed) };
   const now = opts.now ?? Date.now(),
     today = localDay(new Date(now));
   const policy = policyFor(data),
@@ -344,6 +347,7 @@ export function buildQueue(
     Math.max(5, Math.floor((data.settings.dailyMinutes * 60) / 55));
   const active = data.nodes.filter(
     (n) =>
+      eligibility.node(n).allowed &&
       (!opts.subject || n.subject === opts.subject) &&
       (!opts.subjects?.length || opts.subjects.includes(n.subject)) &&
       (!opts.scope?.length || opts.scope.includes(n.id)),
@@ -430,7 +434,7 @@ export function buildQueue(
             : due
               ? '间隔复习'
               : '专项练习';
-        let p = priority(n, s, data.events, data.exams, now, policy);
+        let p = priority(n, s, data.events, data.exams, now, policy, exam => examEligibility.get(exam.id)?.node(n).allowed === true);
         const contentQuality = contentQualityOf(q);
         p *= contentQuality.confidence.skill;
         const weakness = diagnosis.find(
@@ -470,7 +474,7 @@ export function buildQueue(
             (e) =>
               isExamScheduled(e) &&
               e.subject === n.subject &&
-              (!e.scope.length || e.scope.includes(n.id)) &&
+              examEligibility.get(e.id)?.node(n).allowed &&
               Date.parse(e.date) > now &&
               Date.parse(e.date) - now < 14 * DAY,
           )

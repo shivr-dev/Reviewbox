@@ -1,6 +1,7 @@
 import { currentNamespace, loadData, put } from './store';
 import { localDay, type Exam } from './model';
 import { updateExamRecord } from './exam-schedule-client';
+import { eligibleExamNodes, examRegimes, subjectCurriculum, type ExamRegime } from './learning-eligibility';
 import {
   validateGpaConfig,
   validResult,
@@ -11,17 +12,25 @@ export async function saveExamScore(
   id: string,
   result: NonNullable<Exam['result']>,
   ns = currentNamespace(),
+  regime?: ExamRegime,
 ) {
   if (ns !== currentNamespace())
     throw new Error('学习账户已切换，请重新打开成绩录入');
   if (!validResult(result) || Date.parse(result.recordedAt) > Date.now() + 1000)
     throw new Error('请填写有效得分、满分和学分；得分不能超过满分');
+  const data=await loadData(ns);
   await updateExamRecord(
     id,
     (exam) => {
       if (!validExamDate(exam.date) || exam.date > localDay(new Date()))
         throw new Error('考试日期无效或尚未开始，暂不能录入成绩');
-      return { ...exam, result, scoreReminderAfter: undefined };
+      const scopeRule = regime && examRegimes.includes(regime) ? {
+        included:exam.scope,excluded:[],phaseIds:[],...exam.scopeRule,regime,
+      } : exam.scopeRule;
+      const scopeAtResult = !regime && exam.scopeAtResult ? exam.scopeAtResult
+        : scopeRule || exam.scope.length || subjectCurriculum(data,exam.subject)
+          ? eligibleExamNodes(data,{...exam,scopeRule,date:undefined,result:undefined}).map(n=>n.id) : undefined;
+      return { ...exam, scopeRule, scopeAtResult, result, scoreReminderAfter: undefined };
     },
     ns,
   );
@@ -42,8 +51,7 @@ export async function saveExamReview(id: string, review: Omit<ExamReview,'update
   const data = await loadData(ns);
   await updateExamRecord(id, exam => {
     if (!validResult(exam.result) || exam.date > localDay()) throw new Error('EXAM_REVIEW_MISSING_SCORE');
-    const allowed = new Set(data.nodes.filter(n => n.subject === exam.subject &&
-      (!exam.scope.length || exam.scope.includes(n.id))).map(n => n.id));
+    const allowed = new Set(exam.scopeAtResult ?? eligibleExamNodes(data,{...exam,date:undefined,result:undefined}).map(n=>n.id));
     if (review.nodeIds.some(node => !allowed.has(node)) ||
       review.causes.some(c => !EXAM_REVIEW_CAUSES.includes(c)) ||
       !['','below','met','above'].includes(review.expectation) ||

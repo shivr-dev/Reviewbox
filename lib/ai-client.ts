@@ -1,5 +1,6 @@
 import { apiFetch } from './runtime';
-import { put, currentNamespace } from './store';
+import { put, currentNamespace, loadData } from './store';
+import { createLearningEligibility } from './learning-eligibility';
 import { type Node, type Skill, type Question, type Grade } from './model';
 import { VARIANT_FAILURE } from './generation-format';
 import {
@@ -68,6 +69,14 @@ export async function resumeVerifiedJob(
   const job = { ...original, solvers: [...(original.solvers ?? [])] };
   if (job.status === 'failed' && job.attempt >= 2) job.attempt = 0;
   const originNamespace = currentNamespace();
+  async function assertEligible() {
+    execution.signal?.throwIfAborted();
+    const data = await loadData(originNamespace);
+    const eligibility = createLearningEligibility(data,{mode:'variant'});
+    if (currentNamespace()!==originNamespace || !eligibility.node(job.node).allowed ||
+      (job.transferFrom && !eligibility.question(job.transferFrom).allowed))
+      throw new Error('当前知识不在出题范围内');
+  }
   const persist = async (kind: 'job' | 'question', payload: any) => {
     if (!execution.transient) await put(kind, payload, payload.id, false, originNamespace);
   };
@@ -77,6 +86,7 @@ export async function resumeVerifiedJob(
     return call(body, execution.signal);
   };
   try {
+    await assertEligible();
     while (job.attempt < 2) {
       if (!job.question) {
         progress('正在准备练习');
@@ -180,6 +190,7 @@ export async function resumeVerifiedJob(
           at: new Date().toISOString(),
         },
       };
+      await assertEligible();
       if(!job.previewOnly)await persist('question', ready);
       job.status = job.previewOnly?'preview':'ready';
       job.question = ready;

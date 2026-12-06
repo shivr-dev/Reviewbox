@@ -90,7 +90,7 @@ const libraryPages = {
 export default function LibraryView({
   initialTab = 'materials',packageRequest, embedded = false, openImport = false, page,
 }: { initialTab?: string;packageRequest?:typeof watchRequest; embedded?: boolean; openImport?: boolean; page?: string } = {}) {
-  const { data, refresh, start, notify, navigate, subject: routeSubject } = useReview();
+  const { data, refresh, start, notify, navigate, section, subject: routeSubject } = useReview();
   const collection=useMemo(()=>{const c=new NaviUIController({panels:[],questionIds:[],molecule:false,protected:false,collection:true,pagePresentation:true});c.state.collection={query:'',subject:SUBJECTS.some(s=>s.id===routeSubject)?routeSubject as any:'all',sort:'new'};return c;},[routeSubject,initialTab,page]);
   const collectionState=useSyncExternalStore(collection.subscribe,collection.snapshot,collection.snapshot);
   const search=collectionState.collection?.query??'',filter=collectionState.collection?.subject??(SUBJECTS.some(s=>s.id===routeSubject)?routeSubject:'all');
@@ -654,7 +654,7 @@ export default function LibraryView({
         <TabsContent value="content">
           {libraryPage !== 'export' && <>
             <PackWorkspace embedded={embedded} request={packageRequest} onImport={launchImport}/>
-            {embedded && <button className="quiet rb-library-link" onClick={() => openPage('export')}>
+            {embedded && section!=='pack' && <button className="quiet rb-library-link" onClick={() => openPage('export')}>
               <Download size={17} aria-hidden="true" />{tr('library:导出我整理的内容')}<ArrowRight size={16} aria-hidden="true" />
             </button>}
           </>}
@@ -794,8 +794,8 @@ export default function LibraryView({
       />
       <Dialog open={importOpen} onOpenChange={setImportOpen}>
         <DialogContent className={'import-dialog' + (embedded ? ' rb-library-dialog rb-intake-dialog' : '')+(activeImport?' import-studio-dialog':'')}>
-          <DialogTitle>{tr("library:智能导入")}</DialogTitle>
-          <DialogDescription>{tr("library:粘贴内容或选择文件，确认识别结果后加入学习。")}</DialogDescription>
+          <DialogTitle className={activeImport?'sr-only':undefined}>{tr("library:智能导入")}</DialogTitle>
+          <DialogDescription className={activeImport?'sr-only':undefined}>{tr("library:粘贴内容或选择文件，确认识别结果后加入学习。")}</DialogDescription>
           {activeImport ? <ImportStudioReview key={activeImport.id} initial={activeImport}
             onBack={()=>setActiveImport(undefined)} onSaved={setActiveImport}/>
           : pendingImport&&repairs.length ? <ImportRepairReview reports={repairs}

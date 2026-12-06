@@ -1,3 +1,4 @@
+import { createLearningEligibility, eligibleQuestions } from './learning-eligibility';
 import { isExamScheduled } from './model';
 import { DAY, computeMastery } from './engine';
 import {
@@ -26,6 +27,7 @@ import { isPinyin } from './question-tools';
 import { cachedStudyAdvice } from './study-advice';
 import { scoreStudyActions } from './study-utility';
 import { policyFor } from './policy-config';
+import { courseNode } from './course-model';
 import { courseLearningTasks } from './course-lifecycle';
 import { metadataQuality, fatigueState } from './learning-signals';
 import {
@@ -176,7 +178,7 @@ function representative(
 ) {
   const last = new Map(events.map((e) => [e.questionId, time(e.occurredAt)])),
     counts = new Map<string, number>();
-  return data.questions
+  return eligibleQuestions(data, data.questions, { mode: 'assessment', now })
     .filter(
       (q) =>
         reusable(q, now) &&
@@ -219,10 +221,16 @@ export function studyAgenda(data: StudyData, now = Date.now()) {
     settings = assistantSettings(data),
     safe = { ...data, events },
     today = localDay(new Date(now));
+  const eligibility = createLearningEligibility(data, { mode: 'today', now });
   const jobs = data.jobs ?? [],
     actions: StudyAction[] = [],
     exclusions: { id: string; reason: string }[] = [],
     add = (a: StudyAction) => {
+      if (!a.id.startsWith('resume:') && a.items?.length) {
+        const items=a.items.filter(({question})=>eligibility.question(question).allowed);
+        if (!items.length && a.kind!=='teach') return;
+        if (items.length!==a.items.length) a={...a,items,minutes:a.kind==='teach'?a.minutes:qMinutes(items)};
+      }
       if (deferred(data, a.id, now)) {
         exclusions.push({ id: a.id, reason: '学习者已暂缓或读过该安排' });
         return;
@@ -272,7 +280,7 @@ export function studyAgenda(data: StudyData, now = Date.now()) {
       j.items.some(
         (i: QueueItem) =>
           data.questions.some(
-            (q) => q.id === i.question.id && reusable(q, now),
+            (q) => q.id === i.question.id && reusable(q, now) && (j.mode === 'test' || j.scopeMode === 'history' || eligibility.question(q).allowed),
           ) &&
           !events.some(
             (e) => e.sessionId === j.id && e.questionId === i.question.id,
@@ -415,7 +423,7 @@ export function studyAgenda(data: StudyData, now = Date.now()) {
     )
       continue;
     const q = data.questions.find((q) => q.id === losses.at(-1)!.questionId);
-    if (!q || isPinyin(q) || (!q.explanation && !q.solution?.length)) continue;
+    if (!q || !eligibility.question(q).allowed || isPinyin(q) || (!q.explanation && !q.solution?.length)) continue;
     const items = data.questions
       .filter(
         (x) =>
@@ -582,7 +590,7 @@ export function studyAgenda(data: StudyData, now = Date.now()) {
       Array.isArray(j.sections),
   )) {
     const section = c.sections.find((s: any) => s.content && !s.completedAt);
-    if (section)
+    if (section && eligibility.node(courseNode(c,section)).allowed)
       add({
         id: 'course:' + c.id + ':' + section.id,
         kind: 'course',
@@ -599,6 +607,8 @@ export function studyAgenda(data: StudyData, now = Date.now()) {
       j.kind === 'remediation' && Array.isArray(j.groups),
   )) {
     const group = j.groups.find((g) => {
+      const node=data.nodes.find(n=>n.id===g.nodeId);
+      if (!node || !eligibility.node(node).allowed) return false;
       const p = remedyProgress(j, g, events, now);
       return (
         !p.successful &&

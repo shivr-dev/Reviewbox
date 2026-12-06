@@ -1,12 +1,14 @@
 'use client';
 
-import { ArrowDownRight, ArrowRight, BookOpen, FolderOpen, LibraryBig, ListChecks, Network } from 'lucide-react';
+import { ArrowDownRight, ArrowRight, BookOpen, ChevronRight, FolderOpen, LibraryBig, ListChecks, Network } from 'lucide-react';
 import { formatNumber, tr } from '@/lib/i18n';
 import { subjectLabel } from '@/lib/presentation';
 import { SUBJECTS } from '@/lib/model';
 import type { Course } from '@/lib/course-model';
 import { useReview } from './review-context';
 import SubjectIcon from './subject-icon';
+import { curriculumText } from './curriculum-workspace';
+import { createLearningEligibility, subjectCurriculum } from '@/lib/learning-eligibility';
 
 export default function SubjectOverview({ selected }: { selected: string }) {
   const {data, navigate} = useReview();
@@ -17,7 +19,10 @@ export default function SubjectOverview({ selected }: { selected: string }) {
   ).sort((a,b) => (b.updatedAt ?? b.createdAt).localeCompare(a.updatedAt ?? a.createdAt));
   const materials = data.materials.filter(inScope).sort((a,b) => b.date.localeCompare(a.date));
   const questions = data.questions.filter(inScope);
-  const topics = data.nodes.filter(inScope);
+  const eligible = createLearningEligibility(data, {mode:'today'});
+  const curriculum = discipline && subjectCurriculum(data, discipline.id);
+  const phase = curriculum?.phases.find(p=>p.id===curriculum.current);
+  const topics = data.nodes.filter(n=>inScope(n)&&eligible.node(n).allowed);
   const packs = data.packs.filter(pack => !['review-core','review-framework'].includes(pack.id) && inScope(pack));
   const course = courses.find(item => item.status === 'ready') ?? courses[0];
   const lesson = course?.sections?.[course.current];
@@ -32,9 +37,19 @@ export default function SubjectOverview({ selected }: { selected: string }) {
         <span className="rb-subject-glyph" style={{color:discipline?.color ?? 'var(--rb-violet)'}}>
           {discipline ? <SubjectIcon subject={discipline.id} size={25}/> : <LibraryBig size={25} aria-hidden="true"/>}
         </span>
-        <div>
-          <h2>{discipline ? subjectLabel(discipline.id) : tr('common:全部学科')}</h2>
-          {topic && <p>{topic.title}</p>}
+        <div className="rb-subject-identity">
+          <div className="rb-subject-title-line">
+            <h2>{discipline ? subjectLabel(discipline.id) : tr('common:全部学科')}</h2>
+            {discipline && <button type="button" className="quiet rb-subject-curriculum-link"
+              aria-label={phase?curriculumText('title')+' · '+phase.title:undefined} data-current={!!phase||undefined}
+              onClick={()=>go('curriculum')}>
+              {phase?.title||curriculumText('title')}<ChevronRight size={14} aria-hidden="true"/>
+            </button>}
+          </div>
+          {(topic||phase) && <p className="rb-subject-meta">
+            {topic&&<span>{topic.title}</span>}
+            {phase&&<span>{[phase.year,phase.term].filter(Boolean).join(' · ')}</span>}
+          </p>}
         </div>
         <button type="button" className="quiet" onClick={() => go('practice')}>
           {tr('subjects:练习')} / {tr('subjects:测试')}<ArrowDownRight size={17} aria-hidden="true"/>

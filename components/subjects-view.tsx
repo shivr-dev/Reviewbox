@@ -1,4 +1,5 @@
 'use client';
+import { createLearningEligibility } from '@/lib/learning-eligibility';
 import {tr} from '@/lib/i18n';
 import SubjectIcon from './subject-icon';
 import ManualImport from './manual-import';
@@ -78,7 +79,8 @@ export default function SubjectsView({ embedded = false }: { embedded?: boolean 
     [pinyinCollection, setPinyinCollection] = useState('all'),
     [questionTypes, setQuestionTypes] = useState<string[]>([]);
   const s = SUBJECTS.find((s) => s.id === subject);
-  const nodes = data.nodes.filter((n) => !s || n.subject === s.id);
+  const admission = createLearningEligibility(data,{mode:'practice'});
+  const nodes = data.nodes.filter(n => (!s || n.subject === s.id) && admission.node(n).allowed);
   const selectedQuestions = (
     practiceSource === 'wrong'
       ? wrongQuestions(data)

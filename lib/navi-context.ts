@@ -1,3 +1,4 @@
+import { createLearningEligibility, eligibleExamNodes } from './learning-eligibility';
 import {safeDiagnostic,naviDiagnostic,type NaviDiagnostic} from './navi-diagnostics';
 import { naviUnderstandingCheck } from './navi-understanding';
 import { naviQuoteMatches } from './navi-model-response';
@@ -192,9 +193,8 @@ export function resolveNaviContext(
       16000,
     );
   } else if (target.type === 'subject') {
-    const nodes = data.nodes.filter(
-      (n) => target.id === 'all' || n.subject === target.id,
-    );
+    const eligibility = createLearningEligibility(data, { mode: 'today' });
+    const nodes = data.nodes.filter(n => (target.id === 'all' || n.subject === target.id) && eligibility.node(n).allowed);
     base.title = target.id;
     base.source_version = naviContentVersion(
       nodes.map((n) => ({ id: n.id, title: n.title })),
@@ -209,6 +209,12 @@ export function resolveNaviContext(
     base.knowledge_refs = selected.map((n) => n.id);
     base.relevant_content = bounded({
       subject: target.id,
+      inactiveTopics:selectRelated(data.nodes.filter(n=>(target.id==='all'||n.subject===target.id)&&!eligibility.node(n).allowed),
+        message,n=>n.title+' '+n.chapter,5).items.map(n=>({id:n.id,title:n.title,status:eligibility.state(n).lifecycle})),
+      curriculum: (data.jobs ?? []).filter(j => j.kind === 'curriculum' && (target.id === 'all' || j.subject === target.id))
+        .map(j => ({subject:j.subject,current:j.phases.find((p: {id:string}) => p.id === j.current), paused:j.phases.filter((p: {ended:boolean}) => p.ended).length})),
+      upcomingExams: data.exams.filter(e => !e.result && e.scheduleStatus !== 'cancelled' && (target.id === 'all' || e.subject === target.id))
+        .slice(0, 5).map(e => ({title:e.title, date:e.date, known:e.scopeRule !== undefined || e.scope.length > 0, topics:eligibleExamNodes(data,e).map(n=>n.title)})),
       knowledge: selected.map((n) => ({
         id: n.id,
         title: n.title,

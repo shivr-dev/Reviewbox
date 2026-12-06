@@ -1,5 +1,6 @@
 import { projectQuality } from './question-quality';
-import type { LocalRecord, StudyData } from './model';
+import { createLearningEligibility } from './learning-eligibility';
+import type { LocalRecord, QueueItem, StudyData } from './model';
 import {blockedPackRecord,packRemovalGuards} from './pack-removal';
 import { clearedExamRuns, simulationRunId } from './exam-run-cleanup';
 import { isAutomaticVariant } from './automatic-variants';
@@ -76,6 +77,17 @@ export function projectRecords(input: LocalRecord[]): StudyData {
     },
   });
   const practiceVariants = projected.questions.filter(isAutomaticVariant);
+  if (projected.jobs?.some(j => j.kind === 'curriculum')) {
+    const active = createLearningEligibility(projected, { mode: 'practice' });
+    const live = new Map(projected.questions.map(q => [q.id, q]));
+    const answers = new Set(projected.events.map(e => JSON.stringify([e.sessionId, e.questionId])));
+    projected.jobs = projected.jobs.map(j => j.kind === 'session' && j.status === 'active' && j.mode === 'review' && !j.ownerDeviceId &&
+      j.scopeMode !== 'history' && Array.isArray(j.items) ? { ...j, items: (j.items as QueueItem[]).filter(({question, prerequisiteFor}) => {
+        const latest = live.get(question.id);
+        const eligibility = prerequisiteFor ? createLearningEligibility(projected, {mode:'prerequisite', dependentId:prerequisiteFor, sessionId:j.id}) : active;
+        return answers.has(JSON.stringify([j.id, question.id])) || (!!latest && eligibility.question(latest).allowed);
+      }) } : j);
+  }
   return {
     ...projected,
     questions: projected.questions.filter(q => !isAutomaticVariant(q)),

@@ -47,6 +47,8 @@ import { useReview } from './review-context';
 import StudyView from './study-view';
 import AssessmentRoom from './assessment-room';
 import MathText from './math-text';
+import { createLearningEligibility, eligibleExamNodes, subjectCurriculum } from '@/lib/learning-eligibility';
+import { curriculumText } from './curriculum-workspace';
 import LastLook from './last-look';
 import SprintEvidencePanel from './sprint-evidence-panel';
 import ExamAlignmentPanel from './exam-alignment-panel';
@@ -83,7 +85,7 @@ export default function ExamSprintView() {
     const minutes = LAST_LOOK_TIMES.find(n => section === 'last-look:' + n) ?? 5;
     if (source) return <LastLook key={subject + section} examTitle={sprint?.examTitle ?? exam!.title}
       subject={source.subject} scope={sprint?.scope ?? examScope(data, exam!)}
-      initialMinutes={minutes} sprintId={sprint?.id} completed={sprint?.status === 'complete'} />;
+      initialMinutes={minutes} sprintId={sprint?.id} completed={sprint?.status === 'complete'} exam={exam??data.exams.find(e=>e.id===sprint?.examId)} />;
   }
   if (sprint) return <SprintRoom key={sprint.id} initial={sprint} />;
   if (active) return <SprintRoom key={active.id} initial={active} />;
@@ -125,13 +127,7 @@ function SprintSetup({ preferred }: { preferred: string }) {
     [data, exam, minutes, goal, scope, validTime],
   );
   const today = localDay();
-  const scopeNodes = exam
-    ? data.nodes.filter(
-        (n) =>
-          n.subject === exam.subject &&
-          (!exam.scope.length || exam.scope.includes(n.id)),
-      )
-    : [];
+  const scopeNodes = exam ? eligibleExamNodes(data, exam) : [];
   async function submit() {
     if (!exam || !plan || lock.current) return;
     lock.current = true;
@@ -157,9 +153,16 @@ function SprintSetup({ preferred }: { preferred: string }) {
     }
   }
   const scopeIds = scope ?? scopeNodes.map(n => n.id);
-  const availableQuestions = sprintQuestions(data, scopeIds);
+  const availableQuestions = sprintQuestions(data, scopeIds, Date.now(), {mode:'sprint',exam});
   const questionNodes = new Set(availableQuestions.map(q => q.nodeId));
   const missingTopics = scopeNodes.filter(node => scopeIds.includes(node.id) && !questionNodes.has(node.id));
+  const eligibleIds=new Set(availableQuestions.map(q=>q.id));
+  const eligibleEvidence=data.events.filter(e=>eligibleIds.has(e.questionId)&&!e.voidedBy&&!e.usedHint&&!e.hintLevel&&
+    !e.learningEvidence?.suspect&&!e.learningEvidence?.timedOut&&e.source!=='self');
+  const newest=new Map(eligibleEvidence.sort((a,b)=>a.occurredAt.localeCompare(b.occurredAt)).map(e=>[e.nodeId,e]));
+  const weakTopics=scopeNodes.filter(n=>scopeIds.includes(n.id)&&newest.has(n.id)&&(newest.get(n.id)?.score??0)<.6);
+  const verifiedTopics=scopeNodes.filter(n=>scopeIds.includes(n.id)&&(newest.get(n.id)?.score??0)>=.85&&
+    new Set(eligibleEvidence.filter(e=>e.nodeId===n.id&&e.score>=.85).map(e=>e.questionId)).size>=2);
   const days = exam ? Math.round((Date.parse(exam.date) - Date.parse(today)) / 86_400_000) : 0;
   const timing = !days ? 'today' : days === 1 ? 'tomorrow' : 'countdown';
   const stageTotals = (['baseline', 'diagnose', 'practice', 'retest', 'check'] as const).flatMap(kind => {
@@ -183,6 +186,10 @@ function SprintSetup({ preferred }: { preferred: string }) {
           {t(timing, { count: days })}
         </div>}
       </header>
+      {!!scopeIds.length && <section className="check-in-subsection">
+        <p>{curriculumText('scopeEvidence',{verified:verifiedTopics.length,total:scopeIds.length})}</p>
+        {!!weakTopics.length&&<p>{curriculumText('scopeWeak')} · {weakTopics.map(n=>n.title).join(' · ')}</p>}
+      </section>}
       {!exam ? (
         <div className="learning-actions">
           <button className="primary" onClick={() => navigate('results', 'all', 'schedule')}>
@@ -356,17 +363,23 @@ function SprintRoom({ initial }: { initial: ExamSprint }) {
   const writing = useRef(Promise.resolve());
   const unmounted = useRef(false);
   const phase = sprint.phases[sprint.phase];
+  const exam = data.exams.find(e=>e.id===sprint.examId);
+  const managed = !!exam?.scopeRule || !!subjectCurriculum(data,sprint.subject);
   const phaseId = sprintPhaseId(sprint);
+  const formal = phase?.kind==='check' && data.jobs?.find(j=>j.id==='assessment:'+phaseId&&j.kind==='assessment'&&j.session);
+  const admission = managed && !formal && createLearningEligibility(data, phase?.prerequisite ?
+    {mode:'prerequisite',exam,dependentId:phase.prerequisite.dependentId,sessionId:phase.prerequisite.evidenceSessionId} :
+    {mode:'sprint', exam});
   const questions = useMemo(
     () => new Map([...data.questions, ...(data.practiceVariants ?? [])].map((q) => [q.id, q])),
     [data.questions, data.practiceVariants],
   );
-  const items: QueueItem[] = (
+  const items: QueueItem[] = formal?.session.items ?? (
     phase?.kind === 'recall' ? [] : (phase?.ids ?? [])
   ).flatMap((id) => {
     const question = questions.get(id);
     return question &&
-      question.reviewStatus !== 'paused' &&
+      question.reviewStatus !== 'paused' && (!admission || admission.question(question).allowed) &&
       (!question.expiresAt || Date.parse(question.expiresAt) > Date.now())
       ? [{ question, reason: t('title'), priority: 0,
         intervention: phase?.intervention && phase.investigation

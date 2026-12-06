@@ -5,6 +5,7 @@ export type StudySessionView = {
   items: QueueItem[];
   mode: 'review' | 'test';
   title: string;
+  scopeMode?: 'history';
 };
 
 // Persisted completion closes the active job, not the visible result screen.

@@ -1,4 +1,5 @@
 'use client';
+import { createLearningEligibility } from '@/lib/learning-eligibility';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { generateVerified, resumeVerifiedJob } from '@/lib/ai-client';
@@ -119,6 +120,7 @@ export default function NaviPracticePreview({
       !closure.ok ||
       !node ||
       !skill ||
+      !createLearningEligibility(data,{mode:'variant'}).node(node).allowed ||
       currentNamespace() !== owner.current
     )
       return;
