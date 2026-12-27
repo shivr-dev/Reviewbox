@@ -11,7 +11,13 @@ import '../app/product-styles.css';
 (window as any).__REVIEW_BUILD_SHA__ =
   (import.meta as any).env.VITE_REVIEW_SHA || 'local';
 const watch=isWatchBrowser({userAgent:navigator.userAgent,screenWidth:window.screen.width,screenHeight:window.screen.height,coarsePointer:window.matchMedia('(pointer:coarse)').matches,search:location.search});
-if(!(window as any).__REVIEW_WATCH_STATIC__)createRoot(document.getElementById('root')!).render(watch?<WatchDownload/>:
+if(new URLSearchParams(location.search).get('connect')==='studio'){
+  const root=createRoot(document.getElementById('root')!);
+  root.render(<main role="status">Reviewbox Connect…</main>);
+  document.title='Reviewbox Connect';
+  import('../components/studio-connect').then(({default:Connect})=>root.render(<Connect/>))
+    .catch(()=>root.render(<main>连接页加载失败，请刷新后再试。</main>));
+}else if(!(window as any).__REVIEW_WATCH_STATIC__)createRoot(document.getElementById('root')!).render(watch?<WatchDownload/>:
   <>
     <DeploymentStatus />
     <AppEntry />
