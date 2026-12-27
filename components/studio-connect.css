@@ -7,8 +7,7 @@
   --sub: #686177;
   min-height: 100dvh;
   padding: clamp(18px, 5vh, 56px) max(14px, 4vw);
-  background:
-    radial-gradient(ellipse at top, #ebe5f7, transparent 56%), #f9f8fc;
+  background: #f8f8fc;
   color: var(--ink);
   font:
     16px/1.55 'LINE Seed EN',
@@ -17,43 +16,138 @@
     sans-serif;
   overflow-wrap: anywhere;
 }
-.rb-connect :is(header, article, footer) {
-  width: min(100%, 620px);
+.rb-connect *,
+.rb-connect {
+  box-sizing: border-box;
+}
+.rb-connect :is(header, .sc-shell) {
+  width: min(100%, 960px);
   margin: auto;
 }
-.rb-connect :is(header, header span, footer, .sc-row, button, .sc-back) {
+.rb-connect
+  :is(
+    header,
+    .sc-home,
+    .sc-safety,
+    .sc-mode,
+    .sc-state,
+    .sc-row,
+    button,
+    .sc-back,
+    .sc-primary,
+    [role='alert']
+  ) {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 .rb-connect header {
   justify-content: space-between;
-  padding: 0 6px 20px;
-  color: var(--accent);
-  font-weight: 700;
+  margin-bottom: clamp(24px, 7vh, 72px);
 }
 .rb-connect a {
   text-decoration: none;
   color: inherit;
 }
-.rb-connect header a {
+.rb-connect header a:first-child {
   font:
-    bold 25px 'LINE Seed EN',
+    700 28px 'LINE Seed EN',
     sans-serif;
-  letter-spacing: -1px;
-  color: var(--ink);
+  letter-spacing: -1.2px;
 }
-.rb-connect header a span {
-  display: inline;
+.rb-connect header span {
   color: var(--accent);
 }
-.rb-connect article {
-  background: var(--surface);
-  padding: clamp(20px, 4vw, 40px);
+.rb-connect .sc-home,
+.rb-connect .sc-safety {
+  font-size: 13px;
+  color: var(--sub);
+  font-weight: 600;
+}
+.rb-connect .sc-shell {
+  display: grid;
+  grid-template-columns: 39% minmax(0, 1fr);
   border: 1px solid var(--line);
-  border-radius: 26px;
-  box-shadow: 0 18px 65px #38225b0c;
-  animation: sc-rise 0.36s ease-out;
+  border-radius: 28px;
+  background: var(--surface);
+  box-shadow: 0 20px 60px #2d15500a;
+  overflow: clip;
+}
+.rb-connect .sc-shell[data-review='true'] {
+  grid-template-columns: 30% minmax(0, 1fr);
+}
+.rb-connect .sc-intro {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 24px;
+  padding: clamp(24px, 3.2vw, 46px);
+  background:
+    radial-gradient(ellipse at top left, #9880db1c, transparent 75%),
+    var(--soft);
+}
+.rb-connect .sc-intro h2 {
+  font:
+    700 clamp(24px, 2.6vw, 32px)/1.15 'LINE Seed EN',
+    sans-serif;
+  letter-spacing: -0.8px;
+  margin: 10px 0 14px;
+  color: var(--ink);
+}
+.rb-connect .sc-intro p {
+  line-height: 1.85;
+  margin: 0;
+}
+.rb-connect .sc-mode {
+  font-size: 13px;
+  letter-spacing: 0.1em;
+  font-weight: 700;
+  color: var(--accent);
+}
+.rb-connect .sc-symbol {
+  position: relative;
+  display: grid;
+  place-items: center;
+  isolation: isolate;
+  width: 116px;
+  height: 100px;
+  margin: 10px 0 8px;
+}
+.rb-connect .sc-symbol i {
+  position: absolute;
+  width: 74px;
+  aspect-ratio: 1;
+  left: 5px;
+  bottom: 6px;
+  transform: rotate(-14deg);
+  border-radius: 25%;
+  background: #84dac3;
+  z-index: -1;
+}
+.rb-connect .sc-symbol i + i {
+  left: 35px;
+  bottom: 18px;
+  transform: rotate(14deg);
+  background: linear-gradient(135deg, #917add, #533e83ef);
+  box-shadow: 0 8px 18px #462c831c;
+}
+.rb-connect .sc-symbol svg {
+  color: white;
+  transform: translate(14px, -5px);
+}
+.rb-connect .sc-safety {
+  border-top: 1px solid color-mix(in srgb, var(--sub) 18%, transparent);
+  padding-top: 20px;
+}
+.rb-connect .sc-safety svg {
+  color: var(--accent);
+  flex: none;
+}
+.rb-connect article {
+  min-width: 0;
+  align-self: center;
+  padding: clamp(26px, 4vw, 52px);
+  animation: sc-rise 0.32s ease-out;
 }
 .rb-connect h1 {
   font:
@@ -67,7 +161,7 @@
   font-size: 18px;
   margin: 26px 0 8px;
 }
-.rb-connect :is(small, p, footer) {
+.rb-connect :is(small, p) {
   display: block;
   font-size: 14px;
   color: var(--sub);
@@ -140,7 +234,11 @@
 .rb-connect :is(button, .sc-back, a.sc-row):hover {
   background: var(--soft);
 }
-.rb-connect button.sc-primary {
+.rb-connect .sc-primary {
+  justify-content: center;
+  text-align: center;
+  padding: 10px 14px;
+  border-radius: 14px;
   width: 100%;
   background: #564282;
   color: white;
@@ -158,13 +256,61 @@
   opacity: 0.55;
   cursor: default;
 }
-.rb-connect footer {
-  display: flex;
-  justify-content: center;
-  margin: 20px auto;
-  font-size: 13px;
+.rb-connect .sc-identity {
+  padding: 10px 0 16px;
+  margin-bottom: 18px;
+}
+.rb-connect h2.sc-state {
+  font-size: 17px;
+  margin: 24px 0 10px;
+}
+.rb-connect .sc-state svg {
+  color: var(--accent);
+}
+.rb-connect .sc-state[data-connected='true'] svg {
+  color: #29806b;
+}
+.rb-connect .sc-choice:has(:checked) svg {
+  background: var(--soft);
+  border-radius: 12px;
+  padding: 9px;
+  width: 40px;
+  height: 40px;
+}
+.rb-connect .sc-choice svg {
+  margin: 0;
+  width: 40px;
+  height: 40px;
+  padding: 9px;
+}
+.rb-connect .sc-choice input {
+  appearance: none;
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+  border: 1px solid var(--sub);
+  background: var(--surface);
+  margin: 0;
+}
+.rb-connect .sc-choice input:checked {
+  background: #604b90;
+  border-color: #604b90;
+}
+.rb-connect .sc-choice input:checked:after {
+  content: '';
+  width: 6px;
+  height: 11px;
+  border: solid white;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-1px) rotate(45deg);
+}
+.rb-connect :focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
 }
 .rb-connect [role='alert'] {
+  margin-top: 14px;
+  font-size: 14px;
   color: #b43a48;
 }
 .rb-connect .sc-diff {
@@ -212,5 +358,69 @@
     --sub: #bcb4cb;
     background: #191724;
     color-scheme: dark;
+  }
+}
+
+@media (max-width: 760px) {
+  .rb-connect {
+    padding: max(18px, env(safe-area-inset-top)) 14px
+      max(24px, env(safe-area-inset-bottom));
+  }
+  .rb-connect header {
+    margin-bottom: 18px;
+    padding: 0 6px;
+  }
+  .rb-connect .sc-shell,
+  .rb-connect .sc-shell[data-review='true'] {
+    grid-template-columns: 100%;
+    border-radius: 22px;
+  }
+  .rb-connect .sc-intro {
+    display: grid;
+    grid-template-columns: 50px 1fr;
+    gap: 12px;
+    padding: 20px;
+    align-items: center;
+  }
+  .rb-connect .sc-intro h2 {
+    font-size: 22px;
+    margin: 4px 0;
+  }
+  .rb-connect .sc-intro p {
+    font-size: 13px;
+    line-height: 1.55;
+  }
+  .rb-connect .sc-symbol {
+    transform: scale(0.44);
+    transform-origin: left center;
+    align-self: start;
+    margin: -19px 0;
+  }
+  .rb-connect .sc-safety {
+    grid-column: 1/-1;
+    padding-top: 12px;
+    font-size: 12px;
+  }
+  .rb-connect article {
+    padding: 24px 20px;
+  }
+  .rb-connect label.sc-choice {
+    gap: 9px;
+    font-size: 15px;
+    padding: 12px 0;
+  }
+  .rb-connect h1 {
+    font-size: 25px;
+  }
+  .rb-connect .sc-values {
+    grid-template-columns: 1fr;
+  }
+  .rb-connect .sc-row button {
+    padding: 10px 4px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rb-connect button {
+    transition: none;
   }
 }

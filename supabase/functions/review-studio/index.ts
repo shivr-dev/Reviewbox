@@ -546,8 +546,18 @@ export async function handler(req) {
         scopes_supported: ['studio'],
         bearer_methods_supported: ['header'],
       });
-    if (['openid-configuration', 'oauth-authorization-server'].includes(route))
-      return respond(metadata);
+    if (route === 'oauth-authorization-server') return respond(metadata);
+    // Path-based issuers behind the Functions gateway only control issuer-relative
+    // discovery. MCP clients validate this fallback with the OIDC metadata schema.
+    // We issue opaque OAuth tokens only. Never advertise openid or ID token support.
+    if (route === 'openid-configuration')
+      return respond({
+        ...metadata,
+        jwks_uri: issuer + '/jwks.json',
+        subject_types_supported: [],
+        id_token_signing_alg_values_supported: [],
+      });
+    if (route === 'jwks.json') return respond({ keys: [] });
     if (route === 'authorize') {
       const p = Object.fromEntries(path.searchParams);
       authorization(p);

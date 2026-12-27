@@ -27,6 +27,21 @@ const m = await import(
 ).catch((e) => {
   throw Error(e.message);
 });
+const discovery = await (
+  await m.handler(
+    new Request(
+      'https://test.invalid/functions/v1/review-studio/.well-known/openid-configuration',
+    ),
+  )
+).json();
+assert.equal(discovery.authorization_endpoint, discovery.issuer + '/authorize');
+assert.deepEqual(discovery.scopes_supported, ['studio']);
+assert.deepEqual(discovery.subject_types_supported, []);
+assert.deepEqual(discovery.id_token_signing_alg_values_supported, []);
+assert.deepEqual(
+  await (await m.handler(new Request(discovery.jwks_uri))).json(),
+  { keys: [] },
+);
 const pack = m.IMPORT_EXAMPLE;
 const writes = (p) => p.changes.map((c) => c.after);
 const original = await m.propose([], { action: 'pack', document: pack });
