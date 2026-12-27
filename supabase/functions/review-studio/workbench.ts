@@ -9,7 +9,7 @@ import { QUESTION_TYPES } from '../../../lib/question-tools';
 import { IMPORT_SKILL_VERSION } from '../../../lib/import-skill';
 
 export const contract = {
-  studio: '2.0.0',
+  studio: '2.0.1',
   compatibility: 'Reviewbox 2.x',
   skill: IMPORT_SKILL_VERSION,
   schemaVersion: 1,

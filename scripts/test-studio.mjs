@@ -126,6 +126,34 @@ const params = {
   state: 'sample',
   redirect_uri,
 };
+for (const name of ['studio_connect', 'studio_status']) {
+  const result = (
+    await (
+      await post(
+        'mcp',
+        JSON.stringify({ ...JSON.parse(rpc), params: { name, arguments: {} } }),
+      )
+    ).json()
+  ).result;
+  assert.equal(result.isError, true);
+  const [challenge] = result._meta['mcp/www_authenticate'];
+  for (const field of ['resource_metadata', 'error', 'error_description'])
+    assert(challenge.includes(field + '="'));
+}
+assert.equal(
+  (await post('register', JSON.stringify({ redirect_uris: [redirect_uri] })))
+    .status,
+  201,
+);
+assert.equal(
+  (
+    await post(
+      'register',
+      JSON.stringify({ redirect_uris: ['https://example.com/'] }),
+    )
+  ).status,
+  400,
+);
 const authorize = (extra) =>
   m.handler(
     new Request(

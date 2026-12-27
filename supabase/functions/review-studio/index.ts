@@ -24,6 +24,7 @@ const metadata = {
   issuer,
   authorization_endpoint: issuer + '/authorize',
   token_endpoint: issuer + '/token',
+  registration_endpoint: issuer + '/register',
   revocation_endpoint: issuer + '/revoke',
   response_types_supported: ['code'],
   grant_types_supported: ['authorization_code', 'refresh_token'],
@@ -35,7 +36,7 @@ const metadata = {
 const challenge =
   'Bearer resource_metadata="' +
   issuer +
-  '/.well-known/oauth-protected-resource", scope="studio"';
+  '/.well-known/oauth-protected-resource", scope="studio", error="invalid_token", error_description="Sign in to Reviewbox to continue"';
 const headers = {
   'Content-Type': 'application/json',
   'Cache-Control': 'no-store',
@@ -277,6 +278,10 @@ const search = {
 };
 const files = z.record(str, z.string()).optional();
 const tools = {
+  studio_connect: [
+    'Connect or sign in to Reviewbox. Call this first for 登录、绑定账号、授权 or to reconnect. Opens the host OAuth prompt if needed.',
+    z.strictObject({}),
+  ],
   studio_status: [
     'Check account alias, plan, permissions and importer version',
     z.strictObject({}),
@@ -365,6 +370,9 @@ const definitions = Object.entries(tools).map(
   ([name, [description, schema]]) => {
     const inputSchema = z.toJSONSchema(schema, { target: 'draft-7' });
     delete inputSchema.$schema;
+    const oauth = { type: 'oauth2', scopes: ['studio'] };
+    const securitySchemes =
+      name === 'studio_connect' ? [{ type: 'noauth' }, oauth] : [oauth];
     return {
       name,
       description,
@@ -374,7 +382,8 @@ const definitions = Object.entries(tools).map(
         destructiveHint: false,
         openWorldHint: false,
       },
-      securitySchemes: [{ type: 'oauth2', scopes: ['studio'] }],
+      securitySchemes,
+      _meta: { securitySchemes },
     };
   },
 );
@@ -414,7 +423,7 @@ async function call(grant, name, input) {
     owner = 'owner_id=eq.' + actor;
   const requireScope = (s) =>
     check(grant.permissions.includes(s), '需要重新授权 ' + s);
-  if (name === 'studio_status') {
+  if (name === 'studio_status' || name === 'studio_connect') {
     const version = await fetch(origin + '/Reviewbox/version.json', {
       signal: AbortSignal.timeout(3000),
     })
@@ -550,6 +559,33 @@ export async function handler(req) {
     if (req.method !== 'POST') return respond(null, 405, { Allow: 'POST' });
     if (Number(req.headers.get('content-length')) > 8500000)
       return respond({ error: 'too_large' }, 413);
+    if (route === 'register') {
+      // Idempotent registration of the one approved public client. Never accept arbitrary callback destinations.
+      const registration = await req.json();
+      const client_id = 'reviewbox-studio';
+      const redirect = clients.get(client_id).redirect;
+      if (
+        registration.redirect_uris?.length !== 1 ||
+        registration.redirect_uris[0] !== redirect
+      )
+        return respond({ error: 'invalid_redirect_uri' }, 400);
+      if (
+        registration.token_endpoint_auth_method &&
+        registration.token_endpoint_auth_method !== 'none'
+      )
+        return respond({ error: 'invalid_client_metadata' }, 400);
+      return respond(
+        {
+          client_id,
+          redirect_uris: [redirect],
+          token_endpoint_auth_method: 'none',
+          grant_types: metadata.grant_types_supported,
+          response_types: ['code'],
+          scope: 'studio',
+        },
+        201,
+      );
+    }
     if (route === 'token')
       return await token(
         Object.fromEntries(new URLSearchParams(await req.text())),
@@ -618,6 +654,18 @@ export async function handler(req) {
             )
           )[0]
         : null;
+    // Mixed-auth entry point: ChatGPT reads the challenge from the tool result.
+    if (!grant && ['studio_connect', 'studio_status'].includes(b.params?.name))
+      return reply({
+        isError: true,
+        content: [
+          {
+            type: 'text',
+            text: '请通过 ChatGPT 的连接按钮登录 Reviewbox 并选择权限。',
+          },
+        ],
+        _meta: { 'mcp/www_authenticate': [challenge] },
+      });
     if (!grant)
       return respond({ error: 'invalid_token' }, 401, {
         'WWW-Authenticate': challenge,
